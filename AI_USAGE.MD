@@ -1,4 +1,5 @@
 ## Phase 4 – Front-End
+
 | ID  | Member | Tool (model)            | Purpose                 | Files affected            |
 |-----|--------|-------------------------|-------------------------|---------------------------|
 | C01 | Rola | ChatGPT (GPT-6) | Guidance on simulating email activation after successful sign-up using React Router. | `src/App.jsx` |
@@ -14,6 +15,14 @@
 | C11  | Alanoud | ChatGPT GPT-6()| Guidance and code assistance for developing the Volunteer module, including sample data, Find Tasks, task claiming, My Tasks, completion/proof validation, Service Hours, dashboard integration, UI/accessibility improvements, debugging, and Git workflow.ose| `src/volunteer`,`src/App.jsx`|
 | C12 | Rimas | ChatGPT (GPT-6) | Guidance and implementation help for Senior and Caregiver features, including dashboards, assistance requests, wellness check-ins, caregiver tools, settings, notifications, messaging, and responsive design. | `src/App.jsx`, `src/App.css`, `src/MemberFeatures.jsx`, `src/MemberFeatures.css` |
 | C13 | Sidrah | ChatGPT (GPT-6) | Guidance and example code for the SilverNest admin layout, dashboard statistics, volunteer and request pages, activity chart, responsive design, routes, and GitHub workflow. | `src/App.jsx`, `src/pages/admin/Volunteers.jsx`, `src/pages/admin/Requests.jsx' |
+
+
+## Phase 5 - Back-End
+
+## Phase 5 – Back-End
+| ID  | Member | Tool (model)               | Purpose | Files affected |
+|-----|--------|----------------------------|---------|----------------|
+| C01 | Sidrah | Claude (claude-sonnet-5-5) | Review of the repository and requirements, a proposed four-member back-end work split, Git workflow guidance, and drafting and formatting this usage log. | No repository files changed by the AI. Created a separate document, "SilverNest Phase 5: Back-End Work Split", document was used as just an idea |
 
 
 
