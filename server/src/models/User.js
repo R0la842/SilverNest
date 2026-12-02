@@ -15,7 +15,7 @@ const userSchema = new mongoose.Schema(
       trim: true,
     },
     phone: { type: String, trim: true },
-    passwordHash: { type: String, required: true, select: false }, // scrambled version of password
+    passwordHash: { type: String, required: true, select: false }, // scrambled version of passwordcd ..
     role: { type: String, enum: ROLES, required: true },
     accountStatus: { type: String, enum: ACCOUNT_STATUSES, default: 'active' },
     emailVerified: { type: Boolean, default: false },
@@ -29,14 +29,13 @@ const userSchema = new mongoose.Schema(
 )
 
 // Volunteers start as pending. Everyone else has no approval status.
-userSchema.pre('validate', function (next) {
+userSchema.pre('validate', function () {
   if (this.role === 'volunteer' && !this.volunteerApprovalStatus) {
     this.volunteerApprovalStatus = 'pending'
   }
   if (this.role !== 'volunteer') {
     this.volunteerApprovalStatus = undefined
   }
-  next()
 })
 
 export default mongoose.model('User', userSchema)
