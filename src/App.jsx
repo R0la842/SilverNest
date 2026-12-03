@@ -17,6 +17,7 @@ import ProtectedRoute from './components/ProtectedRoute.jsx';
 import NotFound from './pages/NotFound.jsx';
 import Activate from './pages/Activate.jsx';
 import ConfirmEmail from './pages/ConfirmEmail.jsx';
+import Services from './pages/Services.jsx';
 
 function Navbar() {
   return (
@@ -177,7 +178,7 @@ function Footer() {
       </div>
 
       <div className="footer-links">
-       <Link to="/about">About</Link>
+        <Link to="/about">About</Link>
         <Link to="/contact">Contact</Link>
         <Link to="/safety">Safety</Link>
         <Link to="/privacy">Privacy Policy</Link>
@@ -833,7 +834,20 @@ function App() {
         <Route path="/admin/statistics" element={<AdminStatistics />} />
         <Route path="/admin/settings" element={<AdminSettings />} />
         <Route path="/confirm-email/:token" element={<ConfirmEmail />} />
+      
+        <Route path="/admin" element={<AdminLayout><AdminDashboard /></AdminLayout>} />
+        <Route path="/admin/users" element={<AdminLayout><AdminUsers /></AdminLayout>} />
+        <Route path="/admin/volunteers" element={<AdminLayout><AdminVolunteers /></AdminLayout>} />
+        <Route path="/admin/requests" element={<AdminLayout><AdminRequests /></AdminLayout>} />
+        <Route path="/admin/issues" element={<AdminLayout><AdminIssues /></AdminLayout>} />
+        <Route path="/admin/statistics" element={<AdminLayout><AdminStatistics /></AdminLayout>} />
+        <Route path="/admin/settings" element={<AdminLayout><AdminSettings /></AdminLayout>} />
+        <Route path="/services" element={<><Navbar /><Services /></>
         <Route path="*" element={<NotFound />} />
+        }
+        />
+
+
 
       </Routes>
       {!pathname.startsWith('/admin') && <Footer />}
