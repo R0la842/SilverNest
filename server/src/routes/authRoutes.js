@@ -2,10 +2,11 @@ import { Router } from 'express'
 import { register, activate, resendActivation } from '../controllers/authController.js'
 import { login, me } from '../controllers/sessionController.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
+import { uploadVerificationDocument } from '../middleware/upload.js'
 
 const router = Router()
 
-router.post('/register', register)
+router.post('/register', uploadVerificationDocument, register)
 router.get('/activate/:token', activate)
 router.post('/resend-activation', resendActivation)
 router.post('/login', login)
