@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import './MemberFeatures.css'
+import { apiFetch, clearSession } from './lib/api.js'
+
 
 const starterRequests = [
   { id: 'r-1', title: 'Grocery pickup', category: 'Errands', date: '2026-10-14', time: '10:00', details: 'Oakwood', status: 'Volunteer assigned', volunteer: 'Maya A.' },
@@ -26,6 +28,26 @@ function useStoredState(key, fallback) {
   const [value, setValue] = useState(() => readStore(key, fallback))
   useEffect(() => { localStorage.setItem(key, JSON.stringify(value)) }, [key, value])
   return [value, setValue]
+}
+
+function useServerProfile() {
+  const [profile, setProfile] = useState({ fullName: '', phone: '', email: '', emergencyContact: '' })
+  useEffect(() => {
+    let cancelled = false
+    apiFetch('/users/me')
+      .then(({ user }) => {
+        if (cancelled) return
+        setProfile({
+          fullName: user.fullName || '',
+          phone: user.phone || '',
+          email: user.email || '',
+          emergencyContact: user.emergencyContact || '',
+        })
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+  return [profile, setProfile]
 }
 
 function RequestForm({ initial, onSave, onClose }) {
@@ -89,20 +111,41 @@ function SeniorSettings({ activeTab, onTabChange, profile, setProfile, roleLabel
   const [notice, setNotice] = useState('')
   const [preferences, setPreferences] = useState(() => readStore(preferenceKey, initialSettingsPreferences))
   const [passwords, setPasswords] = useState({ current: '', next: '', confirm: '' })
+  useEffect(() => { setDraft(profile) }, [profile])
   const tabs = ['Personal Information', 'Security', 'Notifications', 'Accessibility', 'Availability']
-  const saveProfile = (event) => { event.preventDefault(); setProfile(draft); setNotice('Updated successfully') }
+    const saveProfile = async (event) => {
+    event.preventDefault()
+    try {
+      const { user } = await apiFetch('/users/me', {
+        method: 'PATCH',
+        body: { fullName: draft.fullName, phone: draft.phone, emergencyContact: draft.emergencyContact },
+      })
+      setProfile({ ...profile, fullName: user.fullName, phone: user.phone || '', emergencyContact: user.emergencyContact || '' })
+      setNotice('Updated successfully')
+    } catch (err) {
+      setNotice(err.errors?.length ? err.errors.map((e) => e.message).join(' ') : err.message)
+    }
+  }
   const savePreferences = (event) => { event.preventDefault(); localStorage.setItem(preferenceKey, JSON.stringify(preferences)); setNotice('Updated successfully') }
   const cancelProfile = () => { setDraft(profile); setNotice('') }
   const updatePreference = (key) => setPreferences({ ...preferences, [key]: !preferences[key] })
   const toggleDay = (day) => setPreferences({ ...preferences, days: preferences.days.includes(day) ? preferences.days.filter((item) => item !== day) : [...preferences.days, day] })
-  const savePassword = (event) => {
+  const savePassword = async (event) => {
     event.preventDefault()
     if (passwords.next !== passwords.confirm) { setNotice('The new passwords do not match.'); return }
-    setPasswords({ current: '', next: '', confirm: '' })
-    setNotice('Password settings updated for this prototype.')
+    try {
+      await apiFetch('/users/me/password', {
+        method: 'PATCH',
+        body: { currentPassword: passwords.current, newPassword: passwords.next, confirmPassword: passwords.confirm },
+      })
+      setPasswords({ current: '', next: '', confirm: '' })
+      setNotice('Password updated successfully')
+    } catch (err) {
+      setNotice(err.errors?.length ? err.errors.map((e) => e.message).join(' ') : err.message)
+    }
   }
   const settingToggle = (key, label, description) => <div className="settings-preference" key={key}><div><strong>{label}</strong><span>{description}</span></div><button type="button" className={`settings-toggle ${preferences[key] ? 'on' : ''}`} aria-pressed={preferences[key]} onClick={() => updatePreference(key)}><i />{preferences[key] ? 'On' : 'Off'}</button></div>
-  const field = (label, key, type = 'text') => <label className="settings-field"><strong>{label} *</strong><input type={type} value={draft[key]} onChange={(event) => setDraft({ ...draft, [key]: event.target.value })} required /></label>
+  const field = (label, key, type = 'text', readOnly = false) => { const optional = readOnly || key === 'emergencyContact'; return <label className="settings-field"><strong>{label}{optional ? '' : ' *'}</strong><input type={type} value={draft[key]} readOnly={readOnly} onChange={(event) => setDraft({ ...draft, [key]: event.target.value })} required={!optional} /></label> }
   const actionRow = (onCancel) => <div className="settings-actions"><button type="submit" className="settings-save">Save Changes</button><button type="button" className="settings-cancel" onClick={onCancel}>Cancel</button></div>
 
   return <div className="senior-settings">
@@ -110,12 +153,12 @@ function SeniorSettings({ activeTab, onTabChange, profile, setProfile, roleLabel
     <div className="settings-tabs" role="tablist" aria-label="Profile and settings">{tabs.map((tab) => <button type="button" role="tab" aria-selected={activeTab === tab} className={activeTab === tab ? 'active' : ''} key={tab} onClick={() => { onTabChange(tab); setNotice('') }}>{tab}</button>)}</div>
     <section className="settings-panel">
       <h2>{activeTab}</h2>
-      {activeTab === 'Personal Information' && <form onSubmit={saveProfile}><div className="settings-field-grid">{field('Full name', 'fullName')}{field('Phone number', 'phone', 'tel')}{field('Email address', 'email', 'email')}{field('Emergency contact', 'emergencyContact')}</div>{actionRow(cancelProfile)}</form>}
-      {activeTab === 'Security' && <form onSubmit={savePassword}><div className="settings-field-grid"><label className="settings-field full"><strong>Current password</strong><input type="password" value={passwords.current} onChange={(event) => setPasswords({ ...passwords, current: event.target.value })} required /></label><label className="settings-field"><strong>New password</strong><input type="password" minLength="12" value={passwords.next} onChange={(event) => setPasswords({ ...passwords, next: event.target.value })} required /><small>Use at least 12 characters.</small></label><label className="settings-field"><strong>Confirm new password</strong><input type="password" value={passwords.confirm} onChange={(event) => setPasswords({ ...passwords, confirm: event.target.value })} required /></label></div><p className="settings-help">Password changes take effect after Save Changes.</p>{actionRow(() => { setPasswords({ current: '', next: '', confirm: '' }); setNotice('') })}</form>}
+      {activeTab === 'Personal Information' && <form onSubmit={saveProfile}><div className="settings-field-grid">{field('Full name', 'fullName')}{field('Phone number', 'phone', 'tel')}{field('Email address', 'email', 'email',true)}{field('Emergency contact', 'emergencyContact')}</div>{actionRow(cancelProfile)}</form>}
+      {activeTab === 'Security' && <form onSubmit={savePassword}><div className="settings-field-grid"><label className="settings-field full"><strong>Current password</strong><input type="password" value={passwords.current} onChange={(event) => setPasswords({ ...passwords, current: event.target.value })} required /></label><label className="settings-field"><strong>New password</strong><input type="password" minLength="8" value={passwords.next} onChange={(event) => setPasswords({ ...passwords, next: event.target.value })} required /><small>Use at least 8 characters with upper case, lower case and a number.</small></label><label className="settings-field"><strong>Confirm new password</strong><input type="password" value={passwords.confirm} onChange={(event) => setPasswords({ ...passwords, confirm: event.target.value })} required /></label></div><p className="settings-help">Password changes take effect after Save Changes.</p>{actionRow(() => { setPasswords({ current: '', next: '', confirm: '' }); setNotice('') })}</form>}
       {activeTab === 'Notifications' && <form onSubmit={savePreferences}>{settingToggle('taskUpdates', 'Task updates', 'Claims, approvals, cancellations and completion updates.')}{settingToggle('wellnessAlerts', 'Wellness alerts', 'Check-in notifications from linked family members.')}{settingToggle('messages', 'Messages', 'Notify me when a participant sends a message.')}<p className="settings-help">Urgent wellness alerts are clearly identified in Notifications.</p>{actionRow(() => { setPreferences(readStore(preferenceKey, initialSettingsPreferences)); setNotice('') })}</form>}
       {activeTab === 'Accessibility' && <form onSubmit={savePreferences}>{settingToggle('highContrast', 'High-contrast mode', 'Increase contrast for text, controls and selected states.')}{settingToggle('largerText', 'Larger text', 'Use larger labels and body text throughout the workspace.')}{settingToggle('audioAlerts', 'Audio alerts', 'Play a sound when an important notification arrives.')}<p className="settings-help">Preferences apply to your account after saving.</p>{actionRow(() => setNotice(''))}</form>}
       {activeTab === 'Availability' && <form onSubmit={savePreferences}><p className="settings-help">Choose when you are usually available to receive help.</p><div className="settings-days">{['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day) => <label key={day}><input type="checkbox" checked={preferences.days.includes(day)} onChange={() => toggleDay(day)} />{day}</label>)}</div><div className="settings-time-grid"><label className="settings-field"><strong>Available from</strong><input type="time" value={preferences.from} onChange={(event) => setPreferences({ ...preferences, from: event.target.value })} /></label><label className="settings-field"><strong>Available until</strong><input type="time" value={preferences.to} onChange={(event) => setPreferences({ ...preferences, to: event.target.value })} /></label></div>{actionRow(() => setNotice(''))}</form>}
-      {notice && <p className={`settings-notice ${notice.includes('do not match') ? 'error' : ''}`} role="status">{notice}</p>}
+      {notice && <p className={`settings-notice ${/updated/i.test(notice) ? '' : 'error'}`} role="status">{notice}</p>}
     </section>
   </div>
 }
@@ -137,7 +180,7 @@ function SeniorDashboard({ requests, setRequests, wellness, setWellness, notific
   const [section, setSection] = useState('Dashboard')
   const [search, setSearch] = useState('')
   const [settingsTab, setSettingsTab] = useState('Personal Information')
-  const [seniorProfile, setSeniorProfile] = useStoredState('silvernest.senior.profile', initialSeniorProfile)
+  const [seniorProfile, setSeniorProfile] = useServerProfile()
   const today = new Date().toISOString().slice(0, 10)
   const checkedToday = wellness.date === today
   const active = requests.filter((request) => request.status !== 'Cancelled')
@@ -164,7 +207,7 @@ function SeniorDashboard({ requests, setRequests, wellness, setWellness, notific
   const requestList = <div className="sn-request-list">{visibleRequests.length ? visibleRequests.map((request) => <RequestCard key={request.id} request={request} onEdit={(item) => { setEditing(item); setShowForm(true) }} onCancel={cancelRequest} />) : <p className="sn-empty-note">No matching requests.</p>}</div>
 
   return <div className="senior-shell">
-    <aside className="senior-sidebar"><Link className="senior-logo" to="/">SilverNest</Link><p className="senior-workspace">Senior workspace</p><nav className="senior-nav" aria-label="Senior workspace navigation">{navItems.map(([label, icon]) => <button key={label} onClick={() => { if (label === 'Notifications') onNotifications(); else { setSection(label); if (label === 'Settings' || label === 'Profile') setSettingsTab('Personal Information') } }} className={section === label ? 'selected' : ''}><span>{icon}</span>{label}</button>)}</nav><Link className="senior-logout" to="/">⇥ &nbsp; Log Out</Link></aside>
+    <aside className="senior-sidebar"><Link className="senior-logo" to="/">SilverNest</Link><p className="senior-workspace">Senior workspace</p><nav className="senior-nav" aria-label="Senior workspace navigation">{navItems.map(([label, icon]) => <button key={label} onClick={() => { if (label === 'Notifications') onNotifications(); else { setSection(label); if (label === 'Settings' || label === 'Profile') setSettingsTab('Personal Information') } }} className={section === label ? 'selected' : ''}><span>{icon}</span>{label}</button>)}</nav><Link className="senior-logout" to="/" onClick={clearSession}>⇥ &nbsp; Log Out</Link></aside>
     <div className="senior-work-area"><header className="senior-topbar"><label className="senior-search"><input placeholder="Search SilverNest..." aria-label="Search SilverNest" value={search} onChange={(event) => setSearch(event.target.value)} /><span>⌕</span></label><div className="senior-account"><button className="senior-bell" aria-label="Open notifications" onClick={onNotifications}>♧{notifications.length > 0 && <i />}</button><span className="senior-avatar">{(seniorProfile.fullName || 'M').charAt(0).toUpperCase()}</span><button className="senior-profile">{seniorProfile.fullName}⌄</button></div></header>
       <main className="senior-main">
         <div className="senior-page-title"><div><h1>{section === 'Settings' ? 'Profile and Settings' : section}</h1><p>Senior workspace · {section === 'Settings' ? settingsTab : section === 'Profile' ? 'Profile' : 'Senior'}</p></div></div>
@@ -191,7 +234,7 @@ function SeniorDashboard({ requests, setRequests, wellness, setWellness, notific
 function CaregiverDashboard({ requests, setRequests, volunteers, setVolunteers, notifications, setNotifications, messages, setMessages, seniorName, setSeniorName, wellness, onNotifications }) {
   const [section, setSection] = useState('Dashboard')
   const [settingsTab, setSettingsTab] = useState('Personal Information')
-  const [caregiverProfile, setCaregiverProfile] = useStoredState('silvernest.caregiver.profile', initialCaregiverProfile)
+  const [caregiverProfile, setCaregiverProfile] = useServerProfile()
   const [showLink, setShowLink] = useState(false)
   const [linkInput, setLinkInput] = useState(seniorName || '')
   const [showForm, setShowForm] = useState(false)
@@ -226,7 +269,7 @@ function CaregiverDashboard({ requests, setRequests, volunteers, setVolunteers, 
   const volunteerReview = <section className="senior-box caregiver-review"><div className="senior-box-heading"><div><h2>Volunteer requests</h2><p>Review volunteers who offered to help {seniorName || 'Margaret'}.</p></div><span className="sn-count">{pending.length}</span></div>{volunteers.length ? volunteers.map((volunteer) => <article className="sn-volunteer-card" key={volunteer.id}><div className="sn-volunteer-avatar">{volunteer.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}</div><div className="sn-volunteer-info"><strong>{volunteer.name}</strong><span>Request: {volunteer.task}</span><small>{volunteer.date}</small></div>{volunteer.status === 'Pending' ? <div className="sn-review-actions"><button className="sn-approve" onClick={() => decideVolunteer(volunteer.id, 'Approved')}>Approve</button><button className="sn-reject" onClick={() => decideVolunteer(volunteer.id, 'Rejected')}>Reject</button></div> : <Status status={volunteer.status} />}</article>) : <p className="sn-empty-note">No volunteer requests to review.</p>}</section>
   const activityRows = active.slice(0, 1).map((request) => <div className="senior-activity-row" key={request.id}><div><strong>{request.title}</strong><span>{request.id === 'r-1' ? 'SN-1042 · ' : ''}{new Date(`${request.date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · Oakwood</span></div><button onClick={() => setSection('My Requests')}>Open</button></div>)
   return <div className="senior-shell caregiver-shell">
-    <aside className="senior-sidebar"><Link className="senior-logo" to="/">SilverNest</Link><p className="senior-workspace">Family Caregiver workspace</p><nav className="senior-nav" aria-label="Caregiver workspace navigation">{navItems.map(([label, icon]) => <button key={label} onClick={() => { if (label === 'Notifications') onNotifications(); else { setSection(label); if (label === 'Settings') setSettingsTab('Personal Information') } }} className={section === label ? 'selected' : ''}><span>{icon}</span>{label}</button>)}</nav><Link className="senior-logout" to="/">⇥ &nbsp; Log Out</Link></aside>
+    <aside className="senior-sidebar"><Link className="senior-logo" to="/">SilverNest</Link><p className="senior-workspace">Family Caregiver workspace</p><nav className="senior-nav" aria-label="Caregiver workspace navigation">{navItems.map(([label, icon]) => <button key={label} onClick={() => { if (label === 'Notifications') onNotifications(); else { setSection(label); if (label === 'Settings') setSettingsTab('Personal Information') } }} className={section === label ? 'selected' : ''}><span>{icon}</span>{label}</button>)}</nav><Link className="senior-logout" to="/" onClick={clearSession}>⇥ &nbsp; Log Out</Link></aside>
     <div className="senior-work-area"><header className="senior-topbar"><label className="senior-search"><input placeholder="Search SilverNest..." aria-label="Search SilverNest" /><span>⌕</span></label><div className="senior-account"><button className="senior-bell" aria-label="Open notifications" onClick={onNotifications}>♧{notifications.length > 0 && <i />}</button><span className="senior-avatar">{(caregiverProfile.fullName || 'A').charAt(0).toUpperCase()}</span><button className="senior-profile" onClick={() => setSection('Profile')}>{caregiverProfile.fullName}⌄</button></div></header>
       <main className="senior-main">
         <div className="senior-page-title"><div><h1>{section === 'Settings' ? 'Profile and Settings' : section}</h1><p>Family Caregiver workspace · {section === 'Settings' ? settingsTab : section === 'Dashboard' ? `Caregiver — ${wellnessLabel}` : section}</p></div></div>

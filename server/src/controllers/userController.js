@@ -9,6 +9,7 @@ function profile(user) {
     email: user.email,
     phone: user.phone,
     generalArea: user.generalArea,
+    emergencyContact: user.emergencyContact,
     preferences: user.preferences,
     role: user.role,
     accountStatus: user.accountStatus,
@@ -67,3 +68,4 @@ export async function changePassword(req, res, next) {
     next(err)
   }
 }
+

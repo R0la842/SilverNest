@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import fs from 'fs'
 import bcrypt from 'bcryptjs'
 import User from '../models/User.js'
 import { validateRegister } from '../validators/authValidator.js'
@@ -8,6 +9,10 @@ const ACTIVATION_HOURS = 24
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex')
+}
+
+function removeUploadedFile(file) {
+  if (file?.path) fs.unlink(file.path, () => {})
 }
 
 // Creates a new token, stores only its hash, and emails the plain token.
@@ -22,7 +27,14 @@ async function issueActivation(user) {
 export async function register(req, res, next) {
   try {
     const errors = validateRegister(req.body || {})
+    if (req.body?.role === 'volunteer' && !req.file) {
+      errors.push({ field: 'document', message: 'Volunteers must upload a verification document' })
+    }
+    if (req.body?.role && req.body.role !== 'volunteer' && req.file) {
+      errors.push({ field: 'document', message: 'Only volunteers upload a verification document' })
+    }
     if (errors.length) {
+      removeUploadedFile(req.file)
       return res.status(400).json({ message: 'Invalid input', errors })
     }
 
@@ -31,6 +43,7 @@ export async function register(req, res, next) {
 
     const existing = await User.findOne({ email: normalizedEmail })
     if (existing) {
+      removeUploadedFile(req.file)
       return res.status(409).json({
         message: 'Email is already registered',
         errors: [{ field: 'email', message: 'Email is already registered' }],
@@ -45,6 +58,15 @@ export async function register(req, res, next) {
       phone,
       passwordHash,
       role,
+      verificationDocument: req.file
+        ? {
+            storageKey: req.file.filename,
+            originalName: req.file.originalname,
+            mimeType: req.file.mimetype,
+            size: req.file.size,
+            uploadedAt: new Date(),
+          }
+        : undefined,
     })
 
     // A failed send must not block signup or verify the account.
@@ -71,6 +93,7 @@ export async function register(req, res, next) {
       },
     })
   } catch (err) {
+    removeUploadedFile(req.file)
     if (err.code === 11000) {
       return res.status(409).json({
         message: 'Email is already registered',
