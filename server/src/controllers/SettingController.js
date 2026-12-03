@@ -1,4 +1,4 @@
-import Setting from "../models/Setting";
+import Setting from "../models/Setting.js";
 export async function getSettings(req, res, next) {
     try {
         const settings = await Setting.findOne({ key: "platform" });
