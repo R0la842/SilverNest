@@ -1,0 +1,19 @@
+import { Router } from 'express'
+import { register, activate, resendActivation } from '../controllers/authController.js'
+import { login, me } from '../controllers/sessionController.js'
+import { authenticate, requireRole } from '../middleware/auth.js'
+
+const router = Router()
+
+router.post('/register', register)
+router.get('/activate/:token', activate)
+router.post('/resend-activation', resendActivation)
+router.post('/login', login)
+router.get('/me', authenticate, me)
+
+// Route-guard example for teammates: signed in AND admin only.
+router.get('/admin-check', authenticate, requireRole('admin'), (req, res) => {
+  res.status(200).json({ message: 'Admin access confirmed' })
+})
+
+export default router
