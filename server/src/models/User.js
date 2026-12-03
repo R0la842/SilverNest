@@ -17,6 +17,7 @@ const userSchema = new mongoose.Schema(
     },
     phone: { type: String, trim: true },
     generalArea: { type: String, trim: true },
+    emergencyContact: { type: String, trim: true },
     preferences: {
       language: { type: String, enum: LANGUAGES, default: 'en' },
       notifyByEmail: { type: Boolean, default: true },
@@ -64,3 +65,4 @@ userSchema.pre('validate', function () {
 })
 
 export default mongoose.model('User', userSchema)
+
