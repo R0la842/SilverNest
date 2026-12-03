@@ -15,7 +15,7 @@ const userSchema = new mongoose.Schema(
       trim: true,
     },
     phone: { type: String, trim: true },
-    passwordHash: { type: String, required: true, select: false }, // scrambled version of passwordcd ..
+    passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ROLES, required: true },
     accountStatus: { type: String, enum: ACCOUNT_STATUSES, default: 'active' },
     emailVerified: { type: Boolean, default: false },
@@ -24,6 +24,8 @@ const userSchema = new mongoose.Schema(
       enum: VOLUNTEER_APPROVAL_STATUSES,
       default: undefined,
     },
+    activationTokenHash: { type: String, select: false },
+    activationTokenExpires: { type: Date, select: false },
   },
   { timestamps: true }
 )
