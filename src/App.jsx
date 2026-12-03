@@ -16,6 +16,7 @@ import { apiFetch, saveSession, clearSession, getUser } from './lib/api.js';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import NotFound from './pages/NotFound.jsx';
 import Activate from './pages/Activate.jsx';
+import ConfirmEmail from './pages/ConfirmEmail.jsx';
 
 function Navbar() {
   return (
@@ -831,6 +832,7 @@ function App() {
         <Route path="/admin/issues" element={<AdminIssues />} />
         <Route path="/admin/statistics" element={<AdminStatistics />} />
         <Route path="/admin/settings" element={<AdminSettings />} />
+        <Route path="/confirm-email/:token" element={<ConfirmEmail />} />
         <Route path="*" element={<NotFound />} />
 
       </Routes>

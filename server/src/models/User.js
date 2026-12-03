@@ -32,7 +32,6 @@ const userSchema = new mongoose.Schema(
       default: undefined,
     },
     // Private verification document metadata (never a public URL).
-    // Hidden by default; admin code must use .select('+verificationDocument').
     verificationDocument: {
       type: {
         storageKey: String,
@@ -44,9 +43,10 @@ const userSchema = new mongoose.Schema(
       select: false,
       default: undefined,
     },
-    // For the future verified email-change flow.
+    // Verified email change: the new address only becomes the account email after confirmation.
     pendingEmail: { type: String, lowercase: true, trim: true, select: false },
-    // Marks synthetic seeded accounts.
+    pendingEmailTokenHash: { type: String, select: false },
+    pendingEmailExpires: { type: Date, select: false },
     isDemo: { type: Boolean, default: false },
     activationTokenHash: { type: String, select: false },
     activationTokenExpires: { type: Date, select: false },
@@ -65,4 +65,3 @@ userSchema.pre('validate', function () {
 })
 
 export default mongoose.model('User', userSchema)
-
