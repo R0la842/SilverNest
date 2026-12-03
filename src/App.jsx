@@ -12,6 +12,7 @@ import AdminIssues from './pages/admin/ReportedIssues.jsx';
 import AdminStatistics from './pages/admin/Statistics.jsx';
 import AdminSettings from './pages/admin/Settings.jsx';
 import AdminLayout from "./components/admin/AdminLayout.jsx";
+import Services from './pages/Services.jsx';
 
 function Navbar() {
   return (
@@ -172,7 +173,7 @@ function Footer() {
       </div>
 
       <div className="footer-links">
-       <Link to="/about">About</Link>
+        <Link to="/about">About</Link>
         <Link to="/contact">Contact</Link>
         <Link to="/safety">Safety</Link>
         <Link to="/privacy">Privacy Policy</Link>
@@ -843,13 +844,21 @@ function App() {
         <Route path="/admin/issues" element={<AdminIssues />} />
         <Route path="/admin/statistics" element={<AdminStatistics />} />
         <Route path="/admin/settings" element={<AdminSettings />} />
-        <Route path="/admin" element={<AdminLayout><AdminDashboard /></AdminLayout>}/>
-        <Route path="/admin/users" element={<AdminLayout><AdminUsers /></AdminLayout>}/>
-        <Route path="/admin/volunteers" element={<AdminLayout><AdminVolunteers /></AdminLayout>}/>
-        <Route path="/admin/requests" element={<AdminLayout><AdminRequests /></AdminLayout>}/>
-        <Route path="/admin/issues" element={<AdminLayout><AdminIssues /></AdminLayout>}/>
-        <Route path="/admin/statistics" element={<AdminLayout><AdminStatistics /></AdminLayout>}/>
-        <Route path="/admin/settings" element={<AdminLayout><AdminSettings /></AdminLayout>}/>
+        <Route path="/admin" element={<AdminLayout><AdminDashboard /></AdminLayout>} />
+        <Route path="/admin/users" element={<AdminLayout><AdminUsers /></AdminLayout>} />
+        <Route path="/admin/volunteers" element={<AdminLayout><AdminVolunteers /></AdminLayout>} />
+        <Route path="/admin/requests" element={<AdminLayout><AdminRequests /></AdminLayout>} />
+        <Route path="/admin/issues" element={<AdminLayout><AdminIssues /></AdminLayout>} />
+        <Route path="/admin/statistics" element={<AdminLayout><AdminStatistics /></AdminLayout>} />
+        <Route path="/admin/settings" element={<AdminLayout><AdminSettings /></AdminLayout>} />
+        <Route path="/services" element={
+          <>
+            <Navbar />
+            <Services />
+          </>
+        }
+        />
+
 
 
       </Routes>
