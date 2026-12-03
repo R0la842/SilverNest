@@ -842,10 +842,8 @@ function App() {
         <Route path="/admin/issues" element={<AdminLayout><AdminIssues /></AdminLayout>} />
         <Route path="/admin/statistics" element={<AdminLayout><AdminStatistics /></AdminLayout>} />
         <Route path="/admin/settings" element={<AdminLayout><AdminSettings /></AdminLayout>} />
-        <Route path="/services" element={<><Navbar /><Services /></>
-        <Route path="*" element={<NotFound />} />
-        }
-        />
+        <Route path="/services" element={<><Navbar /><Services /></>} />
+        <Route path="*" element={<NotFound />}/>
 
 
 
