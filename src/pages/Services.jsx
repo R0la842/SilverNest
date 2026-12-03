@@ -177,7 +177,7 @@ export default function Services() {
                     </ul>
 
                     <Link to="/signup" className="primary-btn">
-                        Request Help
+                        Sign Up for This Service
                     </Link>
 
                     <button
