@@ -20,9 +20,13 @@
 ## Phase 5 - Back-End
 
 ## Phase 5 – Back-End
-| ID  | Member | Tool (model)               | Purpose | Files affected |
-|-----|--------|----------------------------|---------|----------------|
-| C01 | Sidrah | Claude (claude-sonnet-5-5) | Review of the repository and requirements, a proposed four-member back-end work split, Git workflow guidance, and drafting and formatting this usage log. | No repository files changed by the AI. Created a separate document, "SilverNest Phase 5: Back-End Work Split", document was used as just an idea |
-
+| ID | Member | Tool (model) | Date(s) | Purpose | Part of deliverable affected | What you changed and how you verified it | Evidence file |
+|---|---|---|---|---|---|---|---|
+| C01 | Sidrah | Claude (claude-sonnet-5-5) | 2026-11-29* | Reviewed the repository and requirements, proposed a four-member back-end work split, gave Git workflow guidance, and helped draft and format the usage log. | Planning and usage-log guidance. No repository files were directly changed by Claude. | I used the separate work-split document as a planning idea. No code testing applies. | Full Claude conversation export in `conversations/`; work-split document in `artifacts/`. |
+| A01 | Sidrah | Claude (claude-sonnet-5-5) | 2026-11-29* | Created the separate “SilverNest Phase 5: Back-End Work Split” document. | Standalone planning document; no repository source files. | I reviewed it and used it as a planning idea. No code testing applies. | `SilverNest Phase 5 Back-End Work Split.pdf` |
+| C02 | Sidrah | ChatGPT (`gpt-6-luna`) | 2026-11-30–2026-12-04* | Explained the back-end setup and implementation in steps: MongoDB and the User model; registration and login; JWT middleware and `/me`; profile routes and Postman checks; admin/demo seeds; front-end API connection; pending and 404 pages; Resend activation; switching the backend to ES modules; README documentation; and Git push workflow. Provided illustrative code snippets and commands. | Back-end setup/authentication and seed work where I used the guidance. ChatGPT did not directly edit repository files. | I used the explanations and examples as implementation guidance. My tests for the middleware and `/me` passed; I created the admin/demo seeds. | ChatGPT conversation export in `conversations/` and the evidence ZIP. |
+| A02 | Sidrah | ChatGPT (`gpt-6-luna`) | 2026-11-29–2026-11-30* | Created the HTML version of the SilverNest Phase 5 back-end work plan. | Standalone planning document; no repository source files. | I reviewed the plan and used it to organize work. No code testing applies. | `SilverNest_Phase5_Backend_Work_Plan.html` |
+| A03 | Sidrah | ChatGPT (`gpt-6-luna`) | 2026-11-29–2026-11-30* | Created the Markdown version of the SilverNest Phase 5 back-end work plan. | Standalone planning document; no repository source files. | I reviewed the plan and used it to organize work. No code testing applies. | `SilverNest_Phase5_Backend_Work_Plan.md` |
+| A04 | Sidrah | ChatGPT (`gpt-6-luna`) | 2026-11-29–2026-11-30* | Created the PDF version of the SilverNest Phase 5 back-end work plan. | Standalone planning document; no repository source files. | I reviewed the PDF and used it to organize work. No code testing applies. | `SilverNest_Phase5_Backend_Work_Plan.pdf` |
 
 
