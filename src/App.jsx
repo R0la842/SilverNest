@@ -12,6 +12,7 @@ import AdminIssues from './pages/admin/ReportedIssues.jsx';
 import AdminStatistics from './pages/admin/Statistics.jsx';
 import AdminSettings from './pages/admin/Settings.jsx';
 import AdminLayout from "./components/admin/AdminLayout.jsx";
+import { apiFetch, saveSession, clearSession, getUser } from './lib/api.js';
 
 function Navbar() {
   return (
@@ -181,55 +182,75 @@ function Footer() {
     </footer>
   )
 }
+
 function Login() {
   const [loginError, setLoginError] = useState('');
-  const [loginSuccess, setLoginSuccess] = useState(false);
-  function handleLogin(event) {
+  const [needsActivation, setNeedsActivation] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const navigate = useNavigate();
+
+  async function handleLogin(event) {
     event.preventDefault();
-    const email = event.target.email.value;
+    setLoginError('');
+    setNeedsActivation(false);
+    setSubmitting(true);
+
+    const email = event.target.email.value.trim();
     const password = event.target.password.value;
 
-    if (email === 'user@example.com' && password === 'password') {
-      setLoginSuccess(true);
-      setLoginError('');
-    } else {
-      setLoginError('Email or password is incorrect.');
+    try {
+      const data = await apiFetch('/auth/login', {
+        method: 'POST',
+        body: { email, password },
+      });
+      saveSession(data.token, data.user);
+
+      const user = data.user;
+      let target = { senior: '/senior', caregiver: '/caregiver', admin: '/admin' }[user.role];
+      if (user.role === 'volunteer') {
+        target = user.volunteerApprovalStatus === 'approved' ? '/volunteer' : '/volunteer-pending';
+      }
+      navigate(target, { replace: true });
+    } catch (err) {
+      setLoginError(err.message);
+      if (err.status === 403 && /verify/i.test(err.message)) {
+        sessionStorage.setItem('silvernestSignup', JSON.stringify({ email }));
+        setNeedsActivation(true);
+      }
+    } finally {
+      setSubmitting(false);
     }
   }
+
   return (
     <div className="login-page">
       <div className="login-card">
         <h2>SilverNest</h2>
         <h3>Welcome back</h3>
-        {loginError && (<div className="login-error"><strong>{loginError}</strong><p>Check your details and try again.</p></div>)}
-        {loginSuccess && (<div className="login-success"><strong>Login successful!</strong></div>)}
+        {loginError && (
+          <div className="login-error">
+            <strong>{loginError}</strong>
+            {needsActivation ? (
+              <p><Link to="/check-email">Request a new activation link</Link></p>
+            ) : (
+              <p>Check your details and try again.</p>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleLogin}>
           <label htmlFor="email">Email address</label>
-          <input
-            type="email"
-            id="email"
-            placeholder="Enter your email"
-            required
-          />
+          <input type="email" id="email" placeholder="Enter your email" required />
 
           <label htmlFor="password">Password</label>
-          <input
-            type="password"
-            id="password"
-            placeholder="Enter your password"
-            required
-          />
+          <input type="password" id="password" placeholder="Enter your password" required />
 
-
-          <span className="show-password">
-            Show password / Hide password
-          </span>
+          <span className="show-password">Show password / Hide password</span>
 
           <a href="#forgot-password">Forgot password?</a>
 
-          <button type="submit" className="login-submit">
-            Log In
+          <button type="submit" className="login-submit" disabled={submitting}>
+            {submitting ? 'Logging in...' : 'Log In'}
           </button>
         </form>
 
@@ -850,6 +871,7 @@ function App() {
         <Route path="/admin/issues" element={<AdminLayout><AdminIssues /></AdminLayout>}/>
         <Route path="/admin/statistics" element={<AdminLayout><AdminStatistics /></AdminLayout>}/>
         <Route path="/admin/settings" element={<AdminLayout><AdminSettings /></AdminLayout>}/>
+        <Route path="/volunteer-pending" element={<VolunteerPending />} />
 
 
       </Routes>
