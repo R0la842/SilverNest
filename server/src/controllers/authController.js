@@ -1,7 +1,7 @@
 import crypto from 'crypto'
-import fs from 'fs'
 import bcrypt from 'bcryptjs'
 import User from '../models/User.js'
+import VerificationDocument from '../models/VerificationDocument.js'
 import { validateRegister } from '../validators/authValidator.js'
 import { sendActivationEmail } from '../services/emailService.js'
 
@@ -9,10 +9,6 @@ const ACTIVATION_HOURS = 24
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex')
-}
-
-function removeUploadedFile(file) {
-  if (file?.path) fs.unlink(file.path, () => {})
 }
 
 // Creates a new token, stores only its hash, and emails the plain token.
@@ -25,6 +21,7 @@ async function issueActivation(user) {
 }
 
 export async function register(req, res, next) {
+  let storedDoc = null
   try {
     const errors = validateRegister(req.body || {})
     if (req.body?.role === 'volunteer' && !req.file) {
@@ -34,16 +31,13 @@ export async function register(req, res, next) {
       errors.push({ field: 'document', message: 'Only volunteers upload a verification document' })
     }
     if (errors.length) {
-      removeUploadedFile(req.file)
       return res.status(400).json({ message: 'Invalid input', errors })
     }
 
     const { fullName, email, phone, password, role } = req.body
     const normalizedEmail = email.trim().toLowerCase()
 
-    const existing = await User.findOne({ email: normalizedEmail })
-    if (existing) {
-      removeUploadedFile(req.file)
+    if (await User.findOne({ email: normalizedEmail })) {
       return res.status(409).json({
         message: 'Email is already registered',
         errors: [{ field: 'email', message: 'Email is already registered' }],
@@ -52,22 +46,32 @@ export async function register(req, res, next) {
 
     const passwordHash = await bcrypt.hash(password, 12)
 
+    if (req.file) {
+      storedDoc = await VerificationDocument.create({
+        originalName: req.file.originalname,
+        mimeType: req.file.mimetype,
+        size: req.file.size,
+        data: req.file.buffer,
+      })
+    }
+
     const user = await User.create({
       fullName: fullName.trim(),
       email: normalizedEmail,
       phone,
       passwordHash,
       role,
-      verificationDocument: req.file
+      verificationDocument: storedDoc
         ? {
-            storageKey: req.file.filename,
-            originalName: req.file.originalname,
-            mimeType: req.file.mimetype,
-            size: req.file.size,
+            storageKey: storedDoc._id.toString(),
+            originalName: storedDoc.originalName,
+            mimeType: storedDoc.mimeType,
+            size: storedDoc.size,
             uploadedAt: new Date(),
           }
         : undefined,
     })
+    if (storedDoc) await VerificationDocument.updateOne({ _id: storedDoc._id }, { owner: user._id })
 
     // A failed send must not block signup or verify the account.
     let emailSent = true
@@ -93,7 +97,8 @@ export async function register(req, res, next) {
       },
     })
   } catch (err) {
-    removeUploadedFile(req.file)
+    // Don't leave an orphaned document if signup failed.
+    if (storedDoc) await VerificationDocument.deleteOne({ _id: storedDoc._id }).catch(() => {})
     if (err.code === 11000) {
       return res.status(409).json({
         message: 'Email is already registered',
