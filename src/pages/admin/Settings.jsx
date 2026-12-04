@@ -159,19 +159,6 @@ export default function Settings() {
       return setError("Enter a category name and description.");
     }
 
-    const slug = n.toLowerCase().replace(/\s+/g, "-");
-
-    const supportedCategories = [
-      "grocery-pickup",
-      "pharmacy-pickup",
-      "light-chores",
-      "accompanied-walks"
-    ];
-
-    if (!supportedCategories.includes(slug)) {
-      return setError("Unsupported category.");
-    }
-
     if (
       draft.categories.some(
         (c) => c.name.toLowerCase() === n.toLowerCase()
@@ -202,7 +189,7 @@ export default function Settings() {
     setError("");
   };
 
-  // Save changes to MongoDB through backend APIs
+  // Save changes to MongoDB
   const save = async () => {
     setSaving(true);
     setError("");
@@ -279,7 +266,6 @@ export default function Settings() {
     } catch (err) {
       setError(err.message);
 
-      // Reload because some requests may have succeeded
       try {
         await loadSettings();
       } catch {

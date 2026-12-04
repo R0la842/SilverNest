@@ -1,12 +1,5 @@
 import Category from "../models/Category.js";
 
-const supportedCategories = [
-    "grocery-pickup",
-    "pharmacy-pickup",
-    "light-chores",
-    "accompanied-walks"
-];
-
 function validList(value) {
     return Array.isArray(value) &&
         value.every(item =>
@@ -17,7 +10,7 @@ function validList(value) {
 // Get all categories for admin
 export async function getCategories(req, res, next) {
     try {
-        const categories = await Category.find();
+        const categories = await Category.find({ isDeleted:{$ne:true}});
 
         res.status(200).json(categories);
 
@@ -34,7 +27,7 @@ export async function addCategory(req, res, next) {
             description,
             included = [],
             notIncluded = []
-        } = req.body;
+        } = req.body ?? {};
 
         if (
             typeof name !== "string" || !name.trim() ||
@@ -50,13 +43,6 @@ export async function addCategory(req, res, next) {
 
         const slug = name.trim().toLowerCase()
             .replace(/\s+/g, "-");
-
-        if (!supportedCategories.includes(slug)) {
-            return res.status(400).json({
-                message: "Unsupported category",
-                errors: []
-            });
-        }
 
         const existing = await Category.findOne({ slug });
 
@@ -150,17 +136,8 @@ export async function updateCategory(req, res, next) {
         }
 
         if (updates.name) {
-            const slug = updates.name.toLowerCase()
+            updates.slug = updates.name.toLowerCase()
                 .replace(/\s+/g, "-");
-
-            if (!supportedCategories.includes(slug)) {
-                return res.status(400).json({
-                    message: "Unsupported category",
-                    errors: []
-                });
-            }
-
-            updates.slug = slug;
         }
 
         const category = await Category.findByIdAndUpdate(
@@ -207,7 +184,7 @@ export async function deleteCategory(req, res, next) {
 
         const category = await Category.findByIdAndUpdate(
             id,
-            { $set: { isActive: false } },
+            { $set: { isActive: false, isDeleted: true } },
             { new: true }
         );
 

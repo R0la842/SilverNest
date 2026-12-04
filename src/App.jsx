@@ -190,12 +190,20 @@ function Footer() {
 
 function Login() {
   const [loginError, setLoginError] = useState('');
+  const [loginSuccess, setLoginSuccess] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+
   const [needsActivation, setNeedsActivation] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
 
   async function handleLogin(event) {
     event.preventDefault();
+
+    setLoginError('');
+    setLoginSuccess(false);
+    setLoading(true);
     setLoginError('');
     setNeedsActivation(false);
     setSubmitting(true);
@@ -204,6 +212,58 @@ function Login() {
     const password = event.target.password.value;
 
     try {
+      const API_URL =
+        import.meta.env.VITE_API_URL || "http://localhost:5000";
+
+      const response = await fetch(`${API_URL}/api/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ email, password })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setLoginError(data.message || "Login failed.");
+        return;
+      }
+
+      if (!data.token || !data.user?.role) {
+        setLoginError("Invalid login response.");
+        return;
+      }
+
+      localStorage.setItem("token", data.token);
+
+      setLoginSuccess(true);
+
+      switch (data.user.role) {
+        case "admin":
+          navigate("/admin");
+          break;
+
+        case "senior":
+          navigate("/senior");
+          break;
+
+        case "caregiver":
+          navigate("/caregiver");
+          break;
+
+        case "volunteer":
+          navigate("/volunteer");
+          break;
+
+        default:
+          navigate("/");
+      }
+
+    } catch (error) {
+      setLoginError("Unable to connect to the server.");
+    } finally {
+      setLoading(false);
       const data = await apiFetch('/auth/login', {
         method: 'POST',
         body: { email, password },
@@ -230,8 +290,20 @@ function Login() {
   return (
     <div className="login-page">
       <div className="login-card">
+
         <h2>SilverNest</h2>
         <h3>Welcome back</h3>
+
+        {loginError && (
+          <div className="login-error">
+            <strong>{loginError}</strong>
+            <p>Check your details and try again.</p>
+          </div>
+        )}
+
+        {loginSuccess && (
+          <div className="login-success">
+            <strong>Login successful!</strong>
         {loginError && (
           <div className="login-error">
             <strong>{loginError}</strong>
@@ -244,7 +316,45 @@ function Login() {
         )}
 
         <form onSubmit={handleLogin}>
+
           <label htmlFor="email">Email address</label>
+
+          <input
+            type="email"
+            id="email"
+            name="email"
+            placeholder="Enter your email"
+            disabled={loading}
+            required
+          />
+
+          <label htmlFor="password">Password</label>
+
+          <input
+            type={showPassword ? "text" : "password"}
+            id="password"
+            name="password"
+            placeholder="Enter your password"
+            disabled={loading}
+            required
+          />
+
+          <button
+            type="button"
+            className="show-password"
+            onClick={() => setShowPassword(!showPassword)}
+          >
+            {showPassword ? "Hide password" : "Show password"}
+          </button>
+
+          <a href="#forgot-password">Forgot password?</a>
+
+          <button
+            type="submit"
+            className="login-submit"
+            disabled={loading}
+          >
+            {loading ? "Logging in..." : "Log In"}
           <input type="email" id="email" placeholder="Enter your email" required />
 
           <label htmlFor="password">Password</label>
@@ -257,18 +367,22 @@ function Login() {
           <button type="submit" className="login-submit" disabled={submitting}>
             {submitting ? 'Logging in...' : 'Log In'}
           </button>
+
         </form>
 
         <p>
-          Don't have an account? <Link to="/signup">Create account.</Link>
+          Don't have an account?{" "}
+          <Link to="/signup">Create account.</Link>
         </p>
+
       </div>
 
       <p className="login-tagline">
         Trusted local help for everyday, non-medical tasks.
       </p>
+
     </div>
-  )
+  );
 }
 
 const ROLE_VALUES = { Senior: 'senior', 'Family Caregiver': 'caregiver', Volunteer: 'volunteer' };
