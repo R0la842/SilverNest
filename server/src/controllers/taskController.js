@@ -5,12 +5,40 @@ import Task, { TASK_RECURRENCES } from '../models/Task.js'
 const isObjectId = value =>
   typeof value === 'string' && /^[a-fA-F0-9]{24}$/.test(value)
 
+export async function getMyTasks(req, res, next) {
+  try {
+    let seniorIds = [req.user._id]
+
+    if (req.user.role === 'caregiver') {
+      const links = await CaregiverLink.find({
+        caregiver: req.user._id,
+        status: 'active'
+      }).select('senior')
+
+      seniorIds = links.map(link => link.senior)
+    }
+
+    const tasks = await Task.find({
+      senior: { $in: seniorIds }
+    })
+      .populate('category', 'name slug')
+      .sort({ startTime: 1 })
+
+    return res.status(200).json(tasks)
+  } catch (error) {
+    next(error)
+  }
+}
+
 export async function createTask(req, res, next) {
   try {
     const body = req.body
 
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return res.status(400).json({ message: 'Invalid request data', errors: [] })
+      return res.status(400).json({
+        message: 'Invalid request data',
+        errors: []
+      })
     }
 
     const allowedFields = new Set([
@@ -23,10 +51,15 @@ export async function createTask(req, res, next) {
       'recurrence'
     ])
 
-    if (req.user.role === 'caregiver') allowedFields.add('senior')
+    if (req.user.role === 'caregiver') {
+      allowedFields.add('senior')
+    }
 
     if (Object.keys(body).some(field => !allowedFields.has(field))) {
-      return res.status(400).json({ message: 'Invalid task field', errors: [] })
+      return res.status(400).json({
+        message: 'Invalid task field',
+        errors: []
+      })
     }
 
     const {
@@ -48,7 +81,10 @@ export async function createTask(req, res, next) {
       typeof endValue !== 'string' || !endValue.trim() ||
       !TASK_RECURRENCES.includes(recurrence)
     ) {
-      return res.status(400).json({ message: 'Invalid task data', errors: [] })
+      return res.status(400).json({
+        message: 'Invalid task data',
+        errors: []
+      })
     }
 
     const startTime = new Date(startValue)
@@ -72,14 +108,20 @@ export async function createTask(req, res, next) {
     })
 
     if (!activeCategory) {
-      return res.status(400).json({ message: 'Category is unavailable', errors: [] })
+      return res.status(400).json({
+        message: 'Category is unavailable',
+        errors: []
+      })
     }
 
     let seniorId = req.user._id
 
     if (req.user.role === 'caregiver') {
       if (!isObjectId(body.senior)) {
-        return res.status(400).json({ message: 'A valid senior is required', errors: [] })
+        return res.status(400).json({
+          message: 'A valid senior is required',
+          errors: []
+        })
       }
 
       const activeLink = await CaregiverLink.exists({
