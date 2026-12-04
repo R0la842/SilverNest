@@ -5,6 +5,24 @@ import Task, { TASK_RECURRENCES } from '../models/Task.js'
 const isObjectId = value =>
   typeof value === 'string' && /^[a-fA-F0-9]{24}$/.test(value)
 
+async function canManageTask(task, user) {
+  if (task.senior.equals(user._id)) {
+    return true
+  }
+
+  if (user.role !== 'caregiver') {
+    return false
+  }
+
+  const activeLink = await CaregiverLink.exists({
+    senior: task.senior,
+    caregiver: user._id,
+    status: 'active'
+  })
+
+  return Boolean(activeLink)
+}
+
 export async function getMyTasks(req, res, next) {
   try {
     let seniorIds = [req.user._id]
@@ -50,19 +68,7 @@ export async function getTaskById(req, res, next) {
       })
     }
 
-    const isSenior = task.senior.equals(req.user._id)
-
-    if (isSenior) {
-      return res.status(200).json(task)
-    }
-
-    const activeLink = await CaregiverLink.exists({
-      senior: task.senior,
-      caregiver: req.user._id,
-      status: 'active'
-    })
-
-    if (!activeLink) {
+    if (!(await canManageTask(task, req.user))) {
       return res.status(403).json({
         message: 'You do not have access to this task',
         errors: []
@@ -204,6 +210,249 @@ export async function createTask(req, res, next) {
     })
 
     return res.status(201).json(task)
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function updateTask(req, res, next) {
+  try {
+    if (!isObjectId(req.params.id)) {
+      return res.status(400).json({
+        message: 'Invalid task ID',
+        errors: []
+      })
+    }
+
+    const body = req.body
+
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return res.status(400).json({
+        message: 'Invalid request data',
+        errors: []
+      })
+    }
+
+    const allowedFields = new Set([
+      'category',
+      'description',
+      'generalArea',
+      'location',
+      'startTime',
+      'endTime',
+      'recurrence'
+    ])
+
+    if (Object.keys(body).some(field => !allowedFields.has(field))) {
+      return res.status(400).json({
+        message: 'Invalid task field',
+        errors: []
+      })
+    }
+
+    if (Object.keys(body).length === 0) {
+      return res.status(400).json({
+        message: 'No updates provided',
+        errors: []
+      })
+    }
+
+    const task = await Task.findById(req.params.id).select('+location')
+
+    if (!task) {
+      return res.status(404).json({
+        message: 'Task not found',
+        errors: []
+      })
+    }
+
+    if (!(await canManageTask(task, req.user))) {
+      return res.status(403).json({
+        message: 'You do not have access to this task',
+        errors: []
+      })
+    }
+
+    if (task.status !== 'Open') {
+      return res.status(409).json({
+        message: 'Only open tasks can be edited',
+        errors: []
+      })
+    }
+
+    const updates = {}
+
+    if (Object.hasOwn(body, 'category')) {
+      if (!isObjectId(body.category)) {
+        return res.status(400).json({
+          message: 'Invalid category',
+          errors: []
+        })
+      }
+
+      const activeCategory = await Category.findOne({
+        _id: body.category,
+        isActive: true,
+        isDeleted: { $ne: true }
+      })
+
+      if (!activeCategory) {
+        return res.status(400).json({
+          message: 'Category is unavailable',
+          errors: []
+        })
+      }
+
+      updates.category = body.category
+    }
+
+    for (const field of ['description', 'generalArea', 'location']) {
+      if (Object.hasOwn(body, field)) {
+        if (typeof body[field] !== 'string' || !body[field].trim()) {
+          return res.status(400).json({
+            message: `Invalid ${field}`,
+            errors: []
+          })
+        }
+
+        updates[field] = body[field].trim()
+      }
+    }
+
+    for (const field of ['startTime', 'endTime']) {
+      if (Object.hasOwn(body, field)) {
+        if (typeof body[field] !== 'string' || !body[field].trim()) {
+          return res.status(400).json({
+            message: `Invalid ${field}`,
+            errors: []
+          })
+        }
+
+        const value = new Date(body[field])
+
+        if (Number.isNaN(value.getTime())) {
+          return res.status(400).json({
+            message: `Invalid ${field}`,
+            errors: []
+          })
+        }
+
+        updates[field] = value
+      }
+    }
+
+    if (Object.hasOwn(body, 'recurrence')) {
+      if (!TASK_RECURRENCES.includes(body.recurrence)) {
+        return res.status(400).json({
+          message: 'Invalid recurrence',
+          errors: []
+        })
+      }
+
+      updates.recurrence = body.recurrence
+    }
+
+    const startTime = updates.startTime ?? task.startTime
+    const endTime = updates.endTime ?? task.endTime
+
+    if (endTime <= startTime) {
+      return res.status(400).json({
+        message: 'End time must be after start time',
+        errors: []
+      })
+    }
+
+    const updatedTask = await Task.findOneAndUpdate(
+      { _id: task._id, status: 'Open' },
+      {
+        $set: updates,
+        $push: {
+          history: {
+            action: 'updated',
+            previousStatus: 'Open',
+            newStatus: 'Open',
+            performedBy: req.user._id
+          }
+        }
+      },
+      { new: true, runValidators: true }
+    )
+      .select('+location')
+      .populate('category', 'name slug')
+
+    if (!updatedTask) {
+      return res.status(409).json({
+        message: 'Task is no longer open and cannot be edited',
+        errors: []
+      })
+    }
+
+    return res.status(200).json(updatedTask)
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function cancelTask(req, res, next) {
+  try {
+    if (!isObjectId(req.params.id)) {
+      return res.status(400).json({
+        message: 'Invalid task ID',
+        errors: []
+      })
+    }
+
+    const task = await Task.findById(req.params.id)
+
+    if (!task) {
+      return res.status(404).json({
+        message: 'Task not found',
+        errors: []
+      })
+    }
+
+    if (!(await canManageTask(task, req.user))) {
+      return res.status(403).json({
+        message: 'You do not have access to this task',
+        errors: []
+      })
+    }
+
+    const cancellableStatuses = ['Open', 'Volunteer Requested']
+
+    if (!cancellableStatuses.includes(task.status)) {
+      return res.status(409).json({
+        message: 'This task can no longer be cancelled',
+        errors: []
+      })
+    }
+
+    const previousStatus = task.status
+
+    const cancelledTask = await Task.findOneAndUpdate(
+      { _id: task._id, status: previousStatus },
+      {
+        $set: { status: 'Cancelled' },
+        $push: {
+          history: {
+            action: 'cancelled',
+            previousStatus,
+            newStatus: 'Cancelled',
+            performedBy: req.user._id
+          }
+        }
+      },
+      { new: true, runValidators: true }
+    )
+
+    if (!cancelledTask) {
+      return res.status(409).json({
+        message: 'Task status changed; refresh and try again',
+        errors: []
+      })
+    }
+
+    return res.status(200).json(cancelledTask)
   } catch (error) {
     next(error)
   }
