@@ -11,6 +11,8 @@ import adminVolunteerRoutes from './adminVolunteerRoutes.js'
 import issueRoutes from './issueRoutes.js'
 import checkInRoutes from './checkInRoutes.js'
 import notificationRoutes from './notificationRoutes.js'
+import taskWorkflowRoutes from './taskWorkflowRoutes.js'
+import volunteerRoutes from './volunteerRoutes.js'
 
 const router = Router()
 
@@ -27,10 +29,16 @@ router.use('/admin/categories', categoryRoutes)
 router.use('/admin/users', adminUserRoutes)
 router.use('/tasks', taskRoutes)
 router.use('/admin/volunteers', adminVolunteerRoutes)
-router.use('/', issueRoutes)
 
 // Wellness and notification routes
 router.use('/check-ins', checkInRoutes)
 router.use('/notifications', notificationRoutes)
+
+// Volunteer and task workflow routes
+router.use('/tasks', taskWorkflowRoutes)
+router.use('/volunteer', volunteerRoutes)
+
+// Issue routes
+router.use('/', issueRoutes)
 
 export default router
