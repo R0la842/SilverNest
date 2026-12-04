@@ -8,7 +8,7 @@ import adminUserRoutes from './adminUserRoutes.js'
 import taskRoutes from './taskRoutes.js'
 import adminVolunteerRoutes from './adminVolunteerRoutes.js'
 import issueRoutes from './issueRoutes.js'
-
+import caregiverLinkRoutes from './caregiverLinkRoutes.js'
 const router = Router()
 
 router.get('/health', (req, res) => {
@@ -22,7 +22,7 @@ router.use('/admin/settings', settingRoutes)
 router.use('/admin/categories', categoryRoutes)
 router.use('/admin/users', adminUserRoutes)
 router.use('/tasks', taskRoutes)
-
+router.use('/caregiver-links', caregiverLinkRoutes)
 export default router
 router.use('/admin/volunteers', adminVolunteerRoutes)
 router.use('/', issueRoutes)
