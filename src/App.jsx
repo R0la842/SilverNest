@@ -12,6 +12,11 @@ import AdminIssues from './pages/admin/ReportedIssues.jsx';
 import AdminStatistics from './pages/admin/Statistics.jsx';
 import AdminSettings from './pages/admin/Settings.jsx';
 import AdminLayout from "./components/admin/AdminLayout.jsx";
+import { apiFetch, saveSession, clearSession, getUser } from './lib/api.js';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
+import NotFound from './pages/NotFound.jsx';
+import Activate from './pages/Activate.jsx';
+import ConfirmEmail from './pages/ConfirmEmail.jsx';
 import Services from './pages/Services.jsx';
 
 function Navbar() {
@@ -182,12 +187,15 @@ function Footer() {
     </footer>
   )
 }
+
 function Login() {
   const [loginError, setLoginError] = useState('');
   const [loginSuccess, setLoginSuccess] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  const [needsActivation, setNeedsActivation] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
 
   async function handleLogin(event) {
@@ -196,6 +204,9 @@ function Login() {
     setLoginError('');
     setLoginSuccess(false);
     setLoading(true);
+    setLoginError('');
+    setNeedsActivation(false);
+    setSubmitting(true);
 
     const email = event.target.email.value.trim();
     const password = event.target.password.value;
@@ -253,6 +264,26 @@ function Login() {
       setLoginError("Unable to connect to the server.");
     } finally {
       setLoading(false);
+      const data = await apiFetch('/auth/login', {
+        method: 'POST',
+        body: { email, password },
+      });
+      saveSession(data.token, data.user);
+
+      const user = data.user;
+      let target = { senior: '/senior', caregiver: '/caregiver', admin: '/admin' }[user.role];
+      if (user.role === 'volunteer') {
+        target = user.volunteerApprovalStatus === 'approved' ? '/volunteer' : '/volunteer-pending';
+      }
+      navigate(target, { replace: true });
+    } catch (err) {
+      setLoginError(err.message);
+      if (err.status === 403 && /verify/i.test(err.message)) {
+        sessionStorage.setItem('silvernestSignup', JSON.stringify({ email }));
+        setNeedsActivation(true);
+      }
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -273,6 +304,14 @@ function Login() {
         {loginSuccess && (
           <div className="login-success">
             <strong>Login successful!</strong>
+        {loginError && (
+          <div className="login-error">
+            <strong>{loginError}</strong>
+            {needsActivation ? (
+              <p><Link to="/check-email">Request a new activation link</Link></p>
+            ) : (
+              <p>Check your details and try again.</p>
+            )}
           </div>
         )}
 
@@ -316,6 +355,17 @@ function Login() {
             disabled={loading}
           >
             {loading ? "Logging in..." : "Log In"}
+          <input type="email" id="email" placeholder="Enter your email" required />
+
+          <label htmlFor="password">Password</label>
+          <input type="password" id="password" placeholder="Enter your password" required />
+
+          <span className="show-password">Show password / Hide password</span>
+
+          <a href="#forgot-password">Forgot password?</a>
+
+          <button type="submit" className="login-submit" disabled={submitting}>
+            {submitting ? 'Logging in...' : 'Log In'}
           </button>
 
         </form>
@@ -335,6 +385,8 @@ function Login() {
   );
 }
 
+const ROLE_VALUES = { Senior: 'senior', 'Family Caregiver': 'caregiver', Volunteer: 'volunteer' };
+
 function Signup() {
   const [role, setRole] = useState('Senior');
   const [password, setPassword] = useState('');
@@ -345,6 +397,7 @@ function Signup() {
   const [signupError, setSignupError] = useState('');
   const [volunteerFile, setVolunteerFile] = useState(null);
   const [fileError, setFileError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
 
   function handleVolunteerFile(event) {
@@ -385,48 +438,50 @@ function Signup() {
       sessionStorage.setItem('silvernestSignup', JSON.stringify({ role: selectedRole }));
     }
   }, [location.search]);
-  function handleSignup(event) {
+
+  async function handleSignup(event) {
     event.preventDefault();
     setSignupError('');
+    const form = event.currentTarget;
 
-    if (
-      password.length < 8 ||
-      !/[A-Za-z]/.test(password) ||
-      !/[0-9]/.test(password)
-    ) {
-      setSignupError(
-        'Password must contain at least 8 characters, a letter, and a number.'
-      );
+    if (password.length < 8 || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
+      setSignupError('Password must have at least 8 characters, with upper case, lower case and a number.');
       return;
     }
-
     if (password !== confirmPassword) {
       setSignupError('Passwords do not match.');
       return;
     }
-
     if (role === 'Volunteer' && !volunteerFile) {
-      setSignupError(
-        fileError || 'Please upload your ID or vetting document.'
-      );
+      setSignupError(fileError || 'Please upload your ID or vetting document.');
       return;
     }
-
     if (!agreeToTerms) {
-      setSignupError(
-        'You must agree to the Terms and Privacy Policy.'
-      );
+      setSignupError('You must agree to the Terms and Privacy Policy.');
       return;
     }
 
-    const email = document.getElementById('signupEmail').value.trim();
-    sessionStorage.setItem('silvernestSignup', JSON.stringify({ email, role }));
-    navigate('/check-email', {
-      state: {
-        role,
-        email: event.currentTarget.elements.signupEmail.value.trim()
-      }
-    });
+    const email = form.elements.signupEmail.value.trim();
+    const data = new FormData();
+    data.append('fullName', form.elements.fullName.value.trim());
+    data.append('email', email);
+    data.append('phone', form.elements.phone.value.trim());
+    data.append('password', password);
+    data.append('confirmPassword', confirmPassword);
+    data.append('role', ROLE_VALUES[role]);
+    data.append('acceptedTerms', String(agreeToTerms));
+    if (role === 'Volunteer') data.append('document', volunteerFile);
+
+    setSubmitting(true);
+    try {
+      await apiFetch('/auth/register', { method: 'POST', body: data });
+      sessionStorage.setItem('silvernestSignup', JSON.stringify({ email, role }));
+      navigate('/check-email', { state: { role, email } });
+    } catch (err) {
+      setSignupError(err.errors?.length ? err.errors.map((e) => e.message).join(' ') : err.message);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -554,7 +609,7 @@ function Signup() {
             </div>
 
             <p className="password-hint">
-              At least 8 characters, with a letter and a number.
+              At least 8 characters, with upper case, lower case and a number.
             </p>
 
             {role === 'Volunteer' && (
@@ -618,11 +673,8 @@ function Signup() {
               </p>
             )}
 
-            <button
-              type="submit"
-              className="create-account-btn"
-            >
-              Create Account
+            <button type="submit" className="create-account-btn" disabled={submitting}>
+              {submitting ? 'Creating account...' : 'Create Account'}
             </button>
 
             <p className="signup-login-link">
@@ -654,54 +706,62 @@ function ActivationLayout({ icon, title, children }) {
 }
 
 function CheckEmail() {
-  const navigate = useNavigate();
   const signup = JSON.parse(sessionStorage.getItem('silvernestSignup') || '{}');
-  const email = signup.email || 'your email address';
+  const email = signup.email;
   const [message, setMessage] = useState('');
 
-  function resendEmail() {
-    setMessage('A new activation link has been simulated.');
-  }
-
-  function simulateActivation() {
-    navigate(
-      signup.role === 'Volunteer'
-        ? '/volunteer-pending'
-        : '/account-activated'
-    );
+  async function resendEmail() {
+    if (!email) {
+      setMessage('Please sign up again so we know where to send the link.');
+      return;
+    }
+    try {
+      await apiFetch('/auth/resend-activation', { method: 'POST', body: { email } });
+      setMessage('A new activation link has been sent.');
+    } catch (err) {
+      setMessage(err.message);
+    }
   }
 
   return (
-    <ActivationLayout
-      icon="✉"
-      title="Check your email to activate your account"
-    >
-      <p>
-        We sent an activation link to <strong>{email}</strong>.
-        Click the link to finish setting up your account.
-      </p>
-
-      <button
-        type="button"
-        className="activation-secondary-btn"
-        onClick={resendEmail}
-      >
-        Resend activation email
-      </button>
-
+    <ActivationLayout icon="✉" title="Check your email to activate your account">
+      <p>We sent an activation link to <strong>{email || 'your email address'}</strong>. Click the link to finish setting up your account.</p>
+      <button type="button" className="activation-secondary-btn" onClick={resendEmail}>Resend activation email</button>
       {message && <p className="activation-message">{message}</p>}
+      <Link to="/signup" className="activation-back">Back to Sign Up</Link>
+    </ActivationLayout>
+  );
+}
 
-      <button
-        type="button"
-        className="activation-demo-btn"
-        onClick={simulateActivation}
-      >
-        Simulate Email Activation
-      </button>
+function VolunteerPending() {
+  return (
+    <ActivationLayout icon="◷" title="Your application is waiting for admin approval">
+      <p>Thanks for confirming your email. An administrator is reviewing your verification document. You can accept tasks once you are approved.</p>
+      <Link to="/" className="create-account-btn activation-primary-btn">Back to Home</Link>
+    </ActivationLayout>
+  );
+}
 
-      <Link to="/signup" className="activation-back">
-        Back to Sign Up
-      </Link>
+function ActivationExpired() {
+  const [email, setEmail] = useState(JSON.parse(sessionStorage.getItem('silvernestSignup') || '{}').email || '');
+  const [message, setMessage] = useState('');
+
+  async function resend() {
+    try {
+      await apiFetch('/auth/resend-activation', { method: 'POST', body: { email } });
+      setMessage('If that account needs activation, a new link has been sent.');
+    } catch (err) {
+      setMessage(err.message);
+    }
+  }
+
+  return (
+    <ActivationLayout icon="!" title="This activation link is invalid or has expired">
+      <p>For your security, activation links expire after 24 hours. Request a new one below.</p>
+      <input type="email" placeholder="Your email address" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <button type="button" className="create-account-btn activation-primary-btn" onClick={resend}>Resend activation email</button>
+      {message && <p className="activation-message">{message}</p>}
+      <Link to="/signup" className="activation-back">Back to Sign Up</Link>
     </ActivationLayout>
   );
 }
@@ -719,55 +779,6 @@ function AccountActivated() {
 
       <Link to="/login" className="create-account-btn activation-primary-btn">
         Log In
-      </Link>
-    </ActivationLayout>
-  );
-}
-
-function VolunteerPending() {
-  return (
-    <ActivationLayout
-      icon="◷"
-      title="Your profile is pending admin approval"
-    >
-      <p>
-        Thanks for submitting your details. We will review your
-        ID and vetting information. We will email you once you
-        are approved.
-      </p>
-
-      <Link to="/" className="create-account-btn activation-primary-btn">
-        Back to Home
-      </Link>
-    </ActivationLayout>
-  );
-}
-
-function ActivationExpired() {
-  const [message, setMessage] = useState('');
-
-  return (
-    <ActivationLayout
-      icon="!"
-      title="This activation link has expired"
-    >
-      <p>
-        For your security, activation links expire after 24 hours.
-        Request a new one below.
-      </p>
-
-      <button
-        type="button"
-        className="create-account-btn activation-primary-btn"
-        onClick={() => setMessage('A new activation link has been simulated.')}
-      >
-        Resend activation email
-      </button>
-
-      {message && <p className="activation-message">{message}</p>}
-
-      <Link to="/signup" className="activation-back">
-        Back to Sign Up
       </Link>
     </ActivationLayout>
   );
@@ -912,15 +923,18 @@ function App() {
     <>
       <ScrollToSection />
       <Routes>
+        
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/check-email" element={<CheckEmail />} />
+        <Route path="/activate/:token" element={<Activate />} />
         <Route path="/account-activated" element={<AccountActivated />} />
-        <Route path="/senior" element={<MemberFeatures />} />
-        <Route path="/caregiver" element={<MemberFeatures />} />
-        <Route path="/volunteer" element={<VolunteerDashboard />} />
         <Route path="/activation-expired" element={<ActivationExpired />} />
+        <Route path="/volunteer-pending" element={<VolunteerPending />} />
+        <Route path="/senior" element={<ProtectedRoute roles={['senior']}><MemberFeatures /></ProtectedRoute>} />
+        <Route path="/caregiver" element={<ProtectedRoute roles={['caregiver']}><MemberFeatures /></ProtectedRoute>} />
+        <Route path="/volunteer" element={<ProtectedRoute roles={['volunteer']}><VolunteerDashboard /></ProtectedRoute>} />
         <Route path="/about" element={<About />} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/safety" element={<Safety />} />
@@ -933,6 +947,8 @@ function App() {
         <Route path="/admin/issues" element={<AdminIssues />} />
         <Route path="/admin/statistics" element={<AdminStatistics />} />
         <Route path="/admin/settings" element={<AdminSettings />} />
+        <Route path="/confirm-email/:token" element={<ConfirmEmail />} />
+      
         <Route path="/admin" element={<AdminLayout><AdminDashboard /></AdminLayout>} />
         <Route path="/admin/users" element={<AdminLayout><AdminUsers /></AdminLayout>} />
         <Route path="/admin/volunteers" element={<AdminLayout><AdminVolunteers /></AdminLayout>} />
@@ -940,13 +956,8 @@ function App() {
         <Route path="/admin/issues" element={<AdminLayout><AdminIssues /></AdminLayout>} />
         <Route path="/admin/statistics" element={<AdminLayout><AdminStatistics /></AdminLayout>} />
         <Route path="/admin/settings" element={<AdminLayout><AdminSettings /></AdminLayout>} />
-        <Route path="/services" element={
-          <>
-            <Navbar />
-            <Services />
-          </>
-        }
-        />
+        <Route path="/services" element={<><Navbar /><Services /></>} />
+        <Route path="*" element={<NotFound />}/>
 
 
 

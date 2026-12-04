@@ -2,7 +2,7 @@ import { Resend } from 'resend'
 
 export async function sendActivationEmail(user, token) {
   const baseUrl = process.env.APP_BASE_URL || 'http://localhost:5000'
-  const link = `${baseUrl}/api/auth/activate/${token}`
+  const link = `${baseUrl}/activate/${token}`
 
   // No API key: print the link for local testing instead of sending.
   if (!process.env.RESEND_API_KEY) {
