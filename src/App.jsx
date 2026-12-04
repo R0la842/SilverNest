@@ -185,66 +185,155 @@ function Footer() {
 function Login() {
   const [loginError, setLoginError] = useState('');
   const [loginSuccess, setLoginSuccess] = useState(false);
-  function handleLogin(event) {
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const navigate = useNavigate();
+
+  async function handleLogin(event) {
     event.preventDefault();
-    const email = event.target.email.value;
+
+    setLoginError('');
+    setLoginSuccess(false);
+    setLoading(true);
+
+    const email = event.target.email.value.trim();
     const password = event.target.password.value;
 
-    if (email === 'user@example.com' && password === 'password') {
+    try {
+      const API_URL =
+        import.meta.env.VITE_API_URL || "http://localhost:5000";
+
+      const response = await fetch(`${API_URL}/api/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ email, password })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setLoginError(data.message || "Login failed.");
+        return;
+      }
+
+      if (!data.token || !data.user?.role) {
+        setLoginError("Invalid login response.");
+        return;
+      }
+
+      localStorage.setItem("token", data.token);
+
       setLoginSuccess(true);
-      setLoginError('');
-    } else {
-      setLoginError('Email or password is incorrect.');
+
+      switch (data.user.role) {
+        case "admin":
+          navigate("/admin");
+          break;
+
+        case "senior":
+          navigate("/senior");
+          break;
+
+        case "caregiver":
+          navigate("/caregiver");
+          break;
+
+        case "volunteer":
+          navigate("/volunteer");
+          break;
+
+        default:
+          navigate("/");
+      }
+
+    } catch (error) {
+      setLoginError("Unable to connect to the server.");
+    } finally {
+      setLoading(false);
     }
   }
+
   return (
     <div className="login-page">
       <div className="login-card">
+
         <h2>SilverNest</h2>
         <h3>Welcome back</h3>
-        {loginError && (<div className="login-error"><strong>{loginError}</strong><p>Check your details and try again.</p></div>)}
-        {loginSuccess && (<div className="login-success"><strong>Login successful!</strong></div>)}
+
+        {loginError && (
+          <div className="login-error">
+            <strong>{loginError}</strong>
+            <p>Check your details and try again.</p>
+          </div>
+        )}
+
+        {loginSuccess && (
+          <div className="login-success">
+            <strong>Login successful!</strong>
+          </div>
+        )}
 
         <form onSubmit={handleLogin}>
+
           <label htmlFor="email">Email address</label>
+
           <input
             type="email"
             id="email"
+            name="email"
             placeholder="Enter your email"
+            disabled={loading}
             required
           />
 
           <label htmlFor="password">Password</label>
+
           <input
-            type="password"
+            type={showPassword ? "text" : "password"}
             id="password"
+            name="password"
             placeholder="Enter your password"
+            disabled={loading}
             required
           />
 
-
-          <span className="show-password">
-            Show password / Hide password
-          </span>
+          <button
+            type="button"
+            className="show-password"
+            onClick={() => setShowPassword(!showPassword)}
+          >
+            {showPassword ? "Hide password" : "Show password"}
+          </button>
 
           <a href="#forgot-password">Forgot password?</a>
 
-          <button type="submit" className="login-submit">
-            Log In
+          <button
+            type="submit"
+            className="login-submit"
+            disabled={loading}
+          >
+            {loading ? "Logging in..." : "Log In"}
           </button>
+
         </form>
 
         <p>
-          Don't have an account? <Link to="/signup">Create account.</Link>
+          Don't have an account?{" "}
+          <Link to="/signup">Create account.</Link>
         </p>
+
       </div>
 
       <p className="login-tagline">
         Trusted local help for everyday, non-medical tasks.
       </p>
+
     </div>
-  )
-}
+  );
+}s
 
 function Signup() {
   const [role, setRole] = useState('Senior');
