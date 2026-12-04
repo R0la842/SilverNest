@@ -1,30 +1,17 @@
-
 import { Router } from 'express'
-
 import {
-  getAvailableTasks,
-  getVolunteerTasks,
-  getVolunteerHours
+  listAvailableTasks,
+  listVolunteerTasks,
+  claimTask,
+  unclaimTask,
 } from '../controllers/volunteerController.js'
-
-import {
-  authenticate,
-  requireRole
-} from '../middleware/auth.js'
+import { authenticate, requireRole } from '../middleware/auth.js'
 
 const router = Router()
 
-// All routes require an authenticated volunteer
-router.use(authenticate)
-router.use(requireRole('volunteer'))
-
-// Browse available tasks
-router.get('/tasks/available', getAvailableTasks)
-
-// Get the volunteer's own tasks
-router.get('/tasks', getVolunteerTasks)
-
-// Get approved service hours
-router.get('/hours', getVolunteerHours)
+router.get('/available', authenticate, requireRole('volunteer'), listAvailableTasks)
+router.get('/volunteer/mine', authenticate, requireRole('volunteer'), listVolunteerTasks)
+router.post('/:id/claim', authenticate, requireRole('volunteer'), claimTask)
+router.post('/:id/unclaim', authenticate, requireRole('volunteer'), unclaimTask)
 
 export default router
