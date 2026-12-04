@@ -1,4 +1,4 @@
-const EDITABLE_FIELDS = ['fullName', 'phone', 'generalArea', 'preferences']
+const EDITABLE_FIELDS = ['fullName', 'phone', 'generalArea', 'emergencyContact', 'preferences']
 const PREFERENCE_FIELDS = ['language', 'notifyByEmail']
 const LANGUAGES = ['en', 'ar']
 
@@ -40,6 +40,15 @@ export function validateProfileUpdate(body) {
       errors.push({ field: 'generalArea', message: 'General area must be 80 characters or fewer' })
     } else {
       data.generalArea = value
+    }
+  }
+
+  if ('emergencyContact' in body) {
+    const value = String(body.emergencyContact).trim()
+    if (value.length > 120) {
+      errors.push({ field: 'emergencyContact', message: 'Emergency contact must be 120 characters or fewer' })
+    } else {
+      data.emergencyContact = value
     }
   }
 
@@ -101,3 +110,4 @@ export function validatePasswordChange(body) {
 
   return errors
 }
+
