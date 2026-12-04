@@ -1,7 +1,9 @@
 import { Router } from 'express'
 import {
+  approveVolunteerRequest,
   cancelTask,
   createTask,
+  declineVolunteerRequest,
   getMyTasks,
   getTaskById,
   updateTask
@@ -22,6 +24,20 @@ router.post(
   authenticate,
   requireRole('senior', 'caregiver'),
   createTask
+)
+
+router.patch(
+  '/:id/approve-volunteer',
+  authenticate,
+  requireRole('senior', 'caregiver'),
+  approveVolunteerRequest
+)
+
+router.patch(
+  '/:id/decline-volunteer',
+  authenticate,
+  requireRole('senior', 'caregiver'),
+  declineVolunteerRequest
 )
 
 router.patch(

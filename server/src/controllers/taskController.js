@@ -1,18 +1,15 @@
 import Category from '../models/Category.js'
 import CaregiverLink from '../models/CaregiverLink.js'
 import Task, { TASK_RECURRENCES } from '../models/Task.js'
+import User from '../models/User.js'
 
 const isObjectId = value =>
   typeof value === 'string' && /^[a-fA-F0-9]{24}$/.test(value)
 
 async function canManageTask(task, user) {
-  if (task.senior.equals(user._id)) {
-    return true
-  }
+  if (task.senior.equals(user._id)) return true
 
-  if (user.role !== 'caregiver') {
-    return false
-  }
+  if (user.role !== 'caregiver') return false
 
   const activeLink = await CaregiverLink.exists({
     senior: task.senior,
@@ -36,9 +33,7 @@ export async function getMyTasks(req, res, next) {
       seniorIds = links.map(link => link.senior)
     }
 
-    const tasks = await Task.find({
-      senior: { $in: seniorIds }
-    })
+    const tasks = await Task.find({ senior: { $in: seniorIds } })
       .populate('category', 'name slug')
       .sort({ startTime: 1 })
 
@@ -51,10 +46,7 @@ export async function getMyTasks(req, res, next) {
 export async function getTaskById(req, res, next) {
   try {
     if (!isObjectId(req.params.id)) {
-      return res.status(400).json({
-        message: 'Invalid task ID',
-        errors: []
-      })
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
     }
 
     const task = await Task.findById(req.params.id)
@@ -62,10 +54,7 @@ export async function getTaskById(req, res, next) {
       .populate('category', 'name slug')
 
     if (!task) {
-      return res.status(404).json({
-        message: 'Task not found',
-        errors: []
-      })
+      return res.status(404).json({ message: 'Task not found', errors: [] })
     }
 
     if (!(await canManageTask(task, req.user))) {
@@ -102,15 +91,10 @@ export async function createTask(req, res, next) {
       'recurrence'
     ])
 
-    if (req.user.role === 'caregiver') {
-      allowedFields.add('senior')
-    }
+    if (req.user.role === 'caregiver') allowedFields.add('senior')
 
     if (Object.keys(body).some(field => !allowedFields.has(field))) {
-      return res.status(400).json({
-        message: 'Invalid task field',
-        errors: []
-      })
+      return res.status(400).json({ message: 'Invalid task field', errors: [] })
     }
 
     const {
@@ -132,10 +116,7 @@ export async function createTask(req, res, next) {
       typeof endValue !== 'string' || !endValue.trim() ||
       !TASK_RECURRENCES.includes(recurrence)
     ) {
-      return res.status(400).json({
-        message: 'Invalid task data',
-        errors: []
-      })
+      return res.status(400).json({ message: 'Invalid task data', errors: [] })
     }
 
     const startTime = new Date(startValue)
@@ -218,10 +199,7 @@ export async function createTask(req, res, next) {
 export async function updateTask(req, res, next) {
   try {
     if (!isObjectId(req.params.id)) {
-      return res.status(400).json({
-        message: 'Invalid task ID',
-        errors: []
-      })
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
     }
 
     const body = req.body
@@ -244,26 +222,17 @@ export async function updateTask(req, res, next) {
     ])
 
     if (Object.keys(body).some(field => !allowedFields.has(field))) {
-      return res.status(400).json({
-        message: 'Invalid task field',
-        errors: []
-      })
+      return res.status(400).json({ message: 'Invalid task field', errors: [] })
     }
 
     if (Object.keys(body).length === 0) {
-      return res.status(400).json({
-        message: 'No updates provided',
-        errors: []
-      })
+      return res.status(400).json({ message: 'No updates provided', errors: [] })
     }
 
     const task = await Task.findById(req.params.id).select('+location')
 
     if (!task) {
-      return res.status(404).json({
-        message: 'Task not found',
-        errors: []
-      })
+      return res.status(404).json({ message: 'Task not found', errors: [] })
     }
 
     if (!(await canManageTask(task, req.user))) {
@@ -284,10 +253,7 @@ export async function updateTask(req, res, next) {
 
     if (Object.hasOwn(body, 'category')) {
       if (!isObjectId(body.category)) {
-        return res.status(400).json({
-          message: 'Invalid category',
-          errors: []
-        })
+        return res.status(400).json({ message: 'Invalid category', errors: [] })
       }
 
       const activeCategory = await Category.findOne({
@@ -396,19 +362,13 @@ export async function updateTask(req, res, next) {
 export async function cancelTask(req, res, next) {
   try {
     if (!isObjectId(req.params.id)) {
-      return res.status(400).json({
-        message: 'Invalid task ID',
-        errors: []
-      })
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
     }
 
     const task = await Task.findById(req.params.id)
 
     if (!task) {
-      return res.status(404).json({
-        message: 'Task not found',
-        errors: []
-      })
+      return res.status(404).json({ message: 'Task not found', errors: [] })
     }
 
     if (!(await canManageTask(task, req.user))) {
@@ -453,6 +413,149 @@ export async function cancelTask(req, res, next) {
     }
 
     return res.status(200).json(cancelledTask)
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function approveVolunteerRequest(req, res, next) {
+  try {
+    if (!isObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+    }
+
+    const task = await Task.findById(req.params.id)
+
+    if (!task) {
+      return res.status(404).json({ message: 'Task not found', errors: [] })
+    }
+
+    if (!(await canManageTask(task, req.user))) {
+      return res.status(403).json({
+        message: 'You do not have access to this task',
+        errors: []
+      })
+    }
+
+    if (task.status !== 'Volunteer Requested' || !task.requestedVolunteer) {
+      return res.status(409).json({
+        message: 'There is no volunteer request to approve',
+        errors: []
+      })
+    }
+
+    const volunteer = await User.findById(task.requestedVolunteer)
+
+    if (
+      !volunteer ||
+      volunteer.role !== 'volunteer' ||
+      volunteer.accountStatus !== 'active' ||
+      volunteer.volunteerApprovalStatus !== 'approved'
+    ) {
+      return res.status(409).json({
+        message: 'The requesting volunteer is not approved',
+        errors: []
+      })
+    }
+
+    const approvedTask = await Task.findOneAndUpdate(
+      {
+        _id: task._id,
+        status: 'Volunteer Requested',
+        requestedVolunteer: task.requestedVolunteer
+      },
+      {
+        $set: {
+          assignedVolunteer: task.requestedVolunteer,
+          status: 'Assigned'
+        },
+        $push: {
+          history: {
+            action: 'volunteer approved',
+            previousStatus: 'Volunteer Requested',
+            newStatus: 'Assigned',
+            performedBy: req.user._id
+          }
+        }
+      },
+      { new: true, runValidators: true }
+    )
+      .populate('category', 'name slug')
+      .populate('assignedVolunteer', 'fullName email')
+
+    if (!approvedTask) {
+      return res.status(409).json({
+        message: 'The volunteer request changed; refresh and try again',
+        errors: []
+      })
+    }
+
+    return res.status(200).json(approvedTask)
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function declineVolunteerRequest(req, res, next) {
+  try {
+    if (!isObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+    }
+
+    const task = await Task.findById(req.params.id)
+
+    if (!task) {
+      return res.status(404).json({ message: 'Task not found', errors: [] })
+    }
+
+    if (!(await canManageTask(task, req.user))) {
+      return res.status(403).json({
+        message: 'You do not have access to this task',
+        errors: []
+      })
+    }
+
+    if (task.status !== 'Volunteer Requested' || !task.requestedVolunteer) {
+      return res.status(409).json({
+        message: 'There is no volunteer request to decline',
+        errors: []
+      })
+    }
+
+    const requestedVolunteer = task.requestedVolunteer
+
+    const declinedTask = await Task.findOneAndUpdate(
+      {
+        _id: task._id,
+        status: 'Volunteer Requested',
+        requestedVolunteer
+      },
+      {
+        $set: {
+          requestedVolunteer: null,
+          status: 'Open'
+        },
+        $push: {
+          history: {
+            action: 'volunteer declined',
+            previousStatus: 'Volunteer Requested',
+            newStatus: 'Open',
+            performedBy: req.user._id
+          }
+        }
+      },
+      { new: true, runValidators: true }
+    )
+      .populate('category', 'name slug')
+
+    if (!declinedTask) {
+      return res.status(409).json({
+        message: 'The volunteer request changed; refresh and try again',
+        errors: []
+      })
+    }
+
+    return res.status(200).json(declinedTask)
   } catch (error) {
     next(error)
   }
