@@ -1,163 +1,114 @@
-
-import CheckIn from '../models/CheckIn.js'
+import CheckIn, { CHECKIN_STATUSES } from '../models/CheckIn.js'
 import User from '../models/User.js'
-import CaregiverLink from '../models/CaregiverLink.js'
-import notify from '../services/notify.js'
+import { notify } from '../services/notificationService.js'
 
-const VALID_STATUSES = [
-  'Doing Well',
-  'Need a Call',
-  'Urgent Help'
-]
+function getTodayKey() {
+  return new Date().toISOString().split('T')[0] // YYYY-MM-DD
+}
 
-// POST /api/check-ins
-export const createCheckIn = async (req, res, next) => {
+export async function createCheckIn(req, res, next) {
   try {
-    const { status, confirmed } = req.body
-    const seniorId = req.user._id
+    const { status, notes, urgentConfirmed } = req.body
 
-    // 1. Check user role
-    if (req.user.role !== 'senior') {
-      return res.status(403).json({
-        message: 'Only seniors can submit check-ins',
-        errors: []
-      })
-    }
-
-    // 2. Validate check-in status
-    if (!VALID_STATUSES.includes(status)) {
+    if (!status || !CHECKIN_STATUSES.includes(status)) {
       return res.status(400).json({
         message: 'Invalid check-in status',
-        errors: []
+        errors: [
+          {
+            field: 'status',
+            message: `Status must be one of: ${CHECKIN_STATUSES.join(', ')}`,
+          },
+        ],
       })
     }
 
-    // 3. Require confirmation for urgent help
-    if (status === 'Urgent Help' && confirmed !== true) {
+    if (status === 'Urgent Help' && urgentConfirmed !== true) {
       return res.status(400).json({
-        message: 'Urgent help requires confirmation',
-        errors: []
+        message: 'Urgent help requires explicit confirmation',
+        errors: [
+          {
+            field: 'urgentConfirmed',
+            message: 'Please confirm urgent help before submitting',
+          },
+        ],
       })
     }
 
-    // 4. Generate the current Saudi calendar date
-    const date = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Riyadh',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(new Date())
-
-    // 5. Prevent duplicate regular check-ins
-    if (status !== 'Urgent Help') {
-      const existingCheckIn = await CheckIn.findOne({
-        senior: seniorId,
-        date,
-        status: { $ne: 'Urgent Help' }
-      })
-
-      if (existingCheckIn) {
-        return res.status(409).json({
-          message: 'You have already checked in today',
-          errors: []
-        })
-      }
-    }
-
-    // 6. Save check-in to MongoDB
-    const checkIn = await CheckIn.create({
-      senior: seniorId,
-      status,
-      date,
-      confirmed: confirmed === true
-    })
-
-    // 7. Send notifications when help is needed
-    if (status !== 'Doing Well') {
-      const links = await CaregiverLink.find({
-        senior: seniorId,
-        status: 'active'
-      })
-
-      const admins = await User.find({
-        role: 'admin',
-        accountStatus: 'active'
-      }).select('_id')
-
-      const recipients = new Set([
-        ...links.map(link => String(link.caregiver)),
-        ...admins.map(admin => String(admin._id))
-      ])
-
-      for (const recipient of recipients) {
-        await notify({
-          recipient,
-          sender: seniorId,
-          title: status,
-          message: `A senior submitted a wellness check-in: ${status}`,
-          type: 'wellness',
-          isSafetyAlert: status === 'Urgent Help'
-        })
-      }
-    }
-
-    // 8. Return successful response
-    return res.status(201).json({
-      message: 'Check-in submitted successfully',
-      checkIn
-    })
-
-  } catch (error) {
-    if (error.code === 11000) {
+    const dateKey = getTodayKey()
+    const existing = await CheckIn.findOne({ senior: req.user._id, dateKey })
+    if (existing) {
       return res.status(409).json({
-        message: 'Duplicate daily check-in',
-        errors: []
+        message: 'You have already submitted your wellness check-in for today',
+        errors: [],
       })
     }
 
-    next(error)
+    const checkIn = await CheckIn.create({
+      senior: req.user._id,
+      status,
+      notes: notes ? String(notes).trim() : undefined,
+      urgentConfirmed: status === 'Urgent Help',
+      dateKey,
+    })
+
+    // Alert admins (and linked caregivers once CaregiverLink model is merged)
+    if (status === 'Urgent Help' || status === 'Need a Call') {
+      const isUrgent = status === 'Urgent Help'
+      const admins = await User.find({ role: 'admin', accountStatus: 'active' }).select('_id')
+
+      await Promise.all(
+        admins.map((admin) =>
+          notify({
+            recipient: admin._id,
+            sender: req.user._id,
+            type: isUrgent ? 'safety_alert' : 'wellness_alert',
+            title: isUrgent
+              ? `URGENT: Wellness alert from ${req.user.fullName}`
+              : `Wellness follow-up requested by ${req.user.fullName}`,
+            message:
+              notes?.trim() ||
+              `${req.user.fullName} reported status "${status}" in their daily check-in.`,
+            relatedCheckIn: checkIn._id,
+            requiresAcknowledgement: isUrgent,
+          })
+        )
+      )
+    }
+
+    res.status(201).json({ checkIn })
+  } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({
+        message: 'You have already submitted your wellness check-in for today',
+        errors: [],
+      })
+    }
+    next(err)
   }
 }
 
-
-// GET /api/check-ins
-export const getCheckIns = async (req, res, next) => {
+export async function listCheckIns(req, res, next) {
   try {
-    let filter = {}
+    const filter = {}
 
-    // Seniors can only see their own check-ins
     if (req.user.role === 'senior') {
       filter.senior = req.user._id
-    }
-
-    // Caregivers can only see linked seniors
-    else if (req.user.role === 'caregiver') {
-      const links = await CaregiverLink.find({
-        caregiver: req.user._id,
-        status: 'active'
-      })
-
-      filter.senior = {
-        $in: links.map(link => link.senior)
-      }
-    }
-
-    // Admins can access all check-ins
-    else if (req.user.role !== 'admin') {
+    } else if (req.user.role === 'admin') {
+      if (req.query.seniorId) filter.senior = req.query.seniorId
+    } else {
       return res.status(403).json({
-        message: 'Access denied',
-        errors: []
+        message: 'You do not have permission to view check-ins',
+        errors: [],
       })
     }
 
     const checkIns = await CheckIn.find(filter)
+      .populate('senior', 'fullName generalArea phone')
       .sort({ createdAt: -1 })
+      .limit(100)
 
-    return res.status(200).json({
-      checkIns
-    })
-
-  } catch (error) {
-    next(error)
+    res.json({ checkIns })
+  } catch (err) {
+    next(err)
   }
 }
