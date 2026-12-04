@@ -18,6 +18,10 @@ const categorySchema = new mongoose.Schema({
         type: String,
         required: true
     },
+    included: {
+        type: [String],
+        default: []
+    },
     notIncluded: {
         type: [String],
         default: []
@@ -25,6 +29,10 @@ const categorySchema = new mongoose.Schema({
     isActive: {
         type: Boolean,
         default: true
+    },
+    isDeleted: {
+        type: Boolean,
+        default: false
     }
 },
     { timestamps: true });

@@ -1,9 +1,16 @@
-import './App.css'
-import { Route, Routes, Link, useNavigate, useLocation } from 'react-router-dom';
-import { useEffect } from 'react';
-import { useState } from 'react';
+import './App.css';
+import {
+  Route,
+  Routes,
+  Link,
+  useNavigate,
+  useLocation
+} from 'react-router-dom';
+import { useEffect, useState } from 'react';
+
 import VolunteerDashboard from './volunteer/VolunteerDashboard.jsx';
 import MemberFeatures from './MemberFeatures.jsx';
+
 import AdminDashboard from './pages/admin/AdminDashboard.jsx';
 import AdminUsers from './pages/admin/UserManagement.jsx';
 import AdminVolunteers from './pages/admin/Volunteers.jsx';
@@ -11,13 +18,19 @@ import AdminRequests from './pages/admin/Requests.jsx';
 import AdminIssues from './pages/admin/ReportedIssues.jsx';
 import AdminStatistics from './pages/admin/Statistics.jsx';
 import AdminSettings from './pages/admin/Settings.jsx';
-import AdminLayout from "./components/admin/AdminLayout.jsx";
-import { apiFetch, saveSession, clearSession, getUser } from './lib/api.js';
+
+import { apiFetch, saveSession } from './lib/api.js';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
+
 import NotFound from './pages/NotFound.jsx';
 import Activate from './pages/Activate.jsx';
 import ConfirmEmail from './pages/ConfirmEmail.jsx';
 import Services from './pages/Services.jsx';
+
+
+// =====================================================
+// NAVBAR
+// =====================================================
 
 function Navbar() {
   return (
@@ -37,14 +50,21 @@ function Navbar() {
         <Link to="/login" className="login-btn">
           Log In
         </Link>
+
         <Link to="/signup" className="signup-btn">
           Sign Up
         </Link>
+
         <Link to="/admin">Admin Demo</Link>
       </div>
     </nav>
   );
 }
+
+
+// =====================================================
+// HOME PAGE SECTIONS
+// =====================================================
 
 function IntroSection() {
   return (
@@ -76,6 +96,7 @@ function IntroSection() {
   );
 }
 
+
 function HowItWorks() {
   return (
     <section className="how-it-works" id="how-it-works">
@@ -101,9 +122,6 @@ function HowItWorks() {
   );
 }
 
-/* =====================================================
-   SCROLL TO HOW IT WORKS FROM NAVBAR
-   ===================================================== */
 
 function ScrollToSection() {
   const location = useLocation();
@@ -115,7 +133,7 @@ function ScrollToSection() {
       requestAnimationFrame(() => {
         document.getElementById(sectionId)?.scrollIntoView({
           behavior: 'smooth',
-          block: 'start',
+          block: 'start'
         });
       });
     }
@@ -124,57 +142,89 @@ function ScrollToSection() {
   return null;
 }
 
+
 function PlaceForEveryone() {
   return (
     <section className="place-for-everyone">
       <h2>A place for everyone</h2>
 
       <div className="roles-container">
+
         <div className="role-card">
           <h3>Senior</h3>
+
           <p>
             Get a helping hand with errands, light
             household tasks, or a friendly visit.
           </p>
-          <Link to="/senior" className="role-dashboard-link">Open senior dashboard →</Link>
+
+          <Link
+            to="/senior"
+            className="role-dashboard-link"
+          >
+            Open senior dashboard →
+          </Link>
         </div>
 
         <div className="role-card">
           <h3>Family Caregiver</h3>
+
           <p>
             Arrange non-medical support for a loved
             one and stay informed along the way.
           </p>
-          <Link to="/caregiver" className="role-dashboard-link">Open caregiver dashboard →</Link>
+
+          <Link
+            to="/caregiver"
+            className="role-dashboard-link"
+          >
+            Open caregiver dashboard →
+          </Link>
         </div>
 
         <div className="role-card">
           <h3>Volunteer</h3>
+
           <p>
             Offer your time for non-medical help and
             companionship in your neighborhood.
           </p>
-          <Link to="/volunteer" className="role-dashboard-link">Open volunteer dashboard →</Link>
+
+          <Link
+            to="/volunteer"
+            className="role-dashboard-link"
+          >
+            Open volunteer dashboard →
+          </Link>
         </div>
+
       </div>
     </section>
-  )
+  );
 }
+
+
 function Message() {
   return (
     <div className="message">
       <p>All volunteers are vetted and approved</p>
     </div>
-  )
+  );
 }
+
+
 function Footer() {
   return (
     <footer className="footer">
+
       <div className="footer-brand">
         <Link to="/" className="footer-home">
           <h2>SilverNest</h2>
         </Link>
-        <p>&copy; 2026 SilverNest. Neighbors helping neighbors.</p>
+
+        <p>
+          &copy; 2026 SilverNest. Neighbors helping neighbors.
+        </p>
       </div>
 
       <div className="footer-links">
@@ -184,44 +234,84 @@ function Footer() {
         <Link to="/privacy">Privacy Policy</Link>
         <Link to="/terms">Terms of Service</Link>
       </div>
+
     </footer>
-  )
+  );
 }
+
+
+// =====================================================
+// LOGIN
+// =====================================================
 
 function Login() {
   const [loginError, setLoginError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [needsActivation, setNeedsActivation] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
   const navigate = useNavigate();
 
   async function handleLogin(event) {
     event.preventDefault();
+
     setLoginError('');
     setNeedsActivation(false);
     setSubmitting(true);
 
-    const email = event.target.email.value.trim();
-    const password = event.target.password.value;
+    const email =
+      event.currentTarget.elements.email.value.trim();
+
+    const password =
+      event.currentTarget.elements.password.value;
 
     try {
       const data = await apiFetch('/auth/login', {
         method: 'POST',
-        body: { email, password },
+        body: { email, password }
       });
+
+      if (!data.token || !data.user?.role) {
+        throw new Error('Invalid login response.');
+      }
+
       saveSession(data.token, data.user);
 
+      // Compatibility with existing admin pages
+      localStorage.setItem('token', data.token);
+
       const user = data.user;
-      let target = { senior: '/senior', caregiver: '/caregiver', admin: '/admin' }[user.role];
+
+      let target = {
+        senior: '/senior',
+        caregiver: '/caregiver',
+        admin: '/admin'
+      }[user.role];
+
       if (user.role === 'volunteer') {
-        target = user.volunteerApprovalStatus === 'approved' ? '/volunteer' : '/volunteer-pending';
+        target =
+          user.volunteerApprovalStatus === 'approved'
+            ? '/volunteer'
+            : '/volunteer-pending';
       }
-      navigate(target, { replace: true });
+
+      navigate(target || '/', { replace: true });
+
     } catch (err) {
-      setLoginError(err.message);
-      if (err.status === 403 && /verify/i.test(err.message)) {
-        sessionStorage.setItem('silvernestSignup', JSON.stringify({ email }));
+      setLoginError(err.message || 'Login failed.');
+
+      if (
+        err.status === 403 &&
+        /verify/i.test(err.message)
+      ) {
+        sessionStorage.setItem(
+          'silvernestSignup',
+          JSON.stringify({ email })
+        );
+
         setNeedsActivation(true);
       }
+
     } finally {
       setSubmitting(false);
     }
@@ -229,62 +319,143 @@ function Login() {
 
   return (
     <div className="login-page">
+
       <div className="login-card">
+
         <h2>SilverNest</h2>
         <h3>Welcome back</h3>
+
         {loginError && (
           <div className="login-error">
+
             <strong>{loginError}</strong>
+
             {needsActivation ? (
-              <p><Link to="/check-email">Request a new activation link</Link></p>
+              <p>
+                <Link to="/check-email">
+                  Request a new activation link
+                </Link>
+              </p>
             ) : (
               <p>Check your details and try again.</p>
             )}
+
           </div>
         )}
 
         <form onSubmit={handleLogin}>
-          <label htmlFor="email">Email address</label>
-          <input type="email" id="email" placeholder="Enter your email" required />
 
-          <label htmlFor="password">Password</label>
-          <input type="password" id="password" placeholder="Enter your password" required />
+          <label htmlFor="email">
+            Email address
+          </label>
 
-          <span className="show-password">Show password / Hide password</span>
+          <input
+            type="email"
+            id="email"
+            name="email"
+            placeholder="Enter your email"
+            disabled={submitting}
+            required
+          />
 
-          <a href="#forgot-password">Forgot password?</a>
+          <label htmlFor="password">
+            Password
+          </label>
 
-          <button type="submit" className="login-submit" disabled={submitting}>
+          <input
+            type={showPassword ? 'text' : 'password'}
+            id="password"
+            name="password"
+            placeholder="Enter your password"
+            disabled={submitting}
+            required
+          />
+
+          <button
+            type="button"
+            className="show-password"
+            onClick={() => setShowPassword(!showPassword)}
+          >
+            {showPassword
+              ? 'Hide password'
+              : 'Show password'}
+          </button>
+
+          <a href="#forgot-password">
+            Forgot password?
+          </a>
+
+          <button
+            type="submit"
+            className="login-submit"
+            disabled={submitting}
+          >
             {submitting ? 'Logging in...' : 'Log In'}
           </button>
+
         </form>
 
         <p>
-          Don't have an account? <Link to="/signup">Create account.</Link>
+          Don't have an account?{' '}
+          <Link to="/signup">
+            Create account.
+          </Link>
         </p>
+
       </div>
 
       <p className="login-tagline">
         Trusted local help for everyday, non-medical tasks.
       </p>
+
     </div>
-  )
+  );
 }
 
-const ROLE_VALUES = { Senior: 'senior', 'Family Caregiver': 'caregiver', Volunteer: 'volunteer' };
+
+// =====================================================
+// SIGNUP
+// =====================================================
+
+const ROLE_VALUES = {
+  Senior: 'senior',
+  'Family Caregiver': 'caregiver',
+  Volunteer: 'volunteer'
+};
+
 
 function Signup() {
   const [role, setRole] = useState('Senior');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  const [showConfirmPassword, setShowConfirmPassword] =
+    useState(false);
+
   const [agreeToTerms, setAgreeToTerms] = useState(false);
   const [signupError, setSignupError] = useState('');
   const [volunteerFile, setVolunteerFile] = useState(null);
   const [fileError, setFileError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
   const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    const selectedRole =
+      new URLSearchParams(location.search).get('role');
+
+    if (selectedRole && ROLE_VALUES[selectedRole]) {
+      setRole(selectedRole);
+
+      sessionStorage.setItem(
+        'silvernestSignup',
+        JSON.stringify({ role: selectedRole })
+      );
+    }
+  }, [location.search]);
+
 
   function handleVolunteerFile(event) {
     const file = event.target.files?.[0];
@@ -304,71 +475,120 @@ function Signup() {
       !allowedTypes.includes(file.type) ||
       !/\.(pdf|jpg|jpeg|png)$/i.test(file.name)
     ) {
-      setFileError('Only PDF, JPG, or PNG files are allowed.');
+      setFileError(
+        'Only PDF, JPG, or PNG files are allowed.'
+      );
+
       event.target.value = '';
       return;
     }
 
     if (file.size > 5 * 1024 * 1024) {
-      setFileError('File size must not exceed 5 MB.');
+      setFileError(
+        'File size must not exceed 5 MB.'
+      );
+
       event.target.value = '';
       return;
     }
 
     setVolunteerFile(file);
   }
-  const location = useLocation();
-  useEffect(() => {
-    const selectedRole = new URLSearchParams(location.search).get('role');
-    if (selectedRole) {
-      sessionStorage.setItem('silvernestSignup', JSON.stringify({ role: selectedRole }));
-    }
-  }, [location.search]);
+
 
   async function handleSignup(event) {
     event.preventDefault();
+
     setSignupError('');
+
     const form = event.currentTarget;
 
-    if (password.length < 8 || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
-      setSignupError('Password must have at least 8 characters, with upper case, lower case and a number.');
+    if (
+      password.length < 8 ||
+      !/[a-z]/.test(password) ||
+      !/[A-Z]/.test(password) ||
+      !/[0-9]/.test(password)
+    ) {
+      setSignupError(
+        'Password must have at least 8 characters, with upper case, lower case and a number.'
+      );
       return;
     }
+
     if (password !== confirmPassword) {
       setSignupError('Passwords do not match.');
       return;
     }
+
     if (role === 'Volunteer' && !volunteerFile) {
-      setSignupError(fileError || 'Please upload your ID or vetting document.');
-      return;
-    }
-    if (!agreeToTerms) {
-      setSignupError('You must agree to the Terms and Privacy Policy.');
+      setSignupError(
+        fileError || 'Please upload your ID or vetting document.'
+      );
       return;
     }
 
-    const email = form.elements.signupEmail.value.trim();
+    if (!agreeToTerms) {
+      setSignupError(
+        'You must agree to the Terms and Privacy Policy.'
+      );
+      return;
+    }
+
+    const email =
+      form.elements.signupEmail.value.trim();
+
     const data = new FormData();
-    data.append('fullName', form.elements.fullName.value.trim());
+
+    data.append(
+      'fullName',
+      form.elements.fullName.value.trim()
+    );
+
     data.append('email', email);
-    data.append('phone', form.elements.phone.value.trim());
+
+    data.append(
+      'phone',
+      form.elements.phone.value.trim()
+    );
+
     data.append('password', password);
     data.append('confirmPassword', confirmPassword);
     data.append('role', ROLE_VALUES[role]);
     data.append('acceptedTerms', String(agreeToTerms));
-    if (role === 'Volunteer') data.append('document', volunteerFile);
+
+    if (role === 'Volunteer') {
+      data.append('document', volunteerFile);
+    }
 
     setSubmitting(true);
+
     try {
-      await apiFetch('/auth/register', { method: 'POST', body: data });
-      sessionStorage.setItem('silvernestSignup', JSON.stringify({ email, role }));
-      navigate('/check-email', { state: { role, email } });
+      await apiFetch('/auth/register', {
+        method: 'POST',
+        body: data
+      });
+
+      sessionStorage.setItem(
+        'silvernestSignup',
+        JSON.stringify({ email, role })
+      );
+
+      navigate('/check-email', {
+        state: { role, email }
+      });
+
     } catch (err) {
-      setSignupError(err.errors?.length ? err.errors.map((e) => e.message).join(' ') : err.message);
+      setSignupError(
+        err.errors?.length
+          ? err.errors.map((e) => e.message).join(' ')
+          : err.message
+      );
+
     } finally {
       setSubmitting(false);
     }
   }
+
 
   return (
     <>
@@ -376,35 +596,55 @@ function Signup() {
 
       <div className="signup-page">
         <div className="signup-card">
+
           <h2>Create your account</h2>
-          <p>Choose your role, then tell us a little about you.</p>
+
+          <p>
+            Choose your role, then tell us a little about you.
+          </p>
 
           <form onSubmit={handleSignup}>
+
             <div className="role-selector">
-              {['Senior', 'Family Caregiver', 'Volunteer'].map(
-                (option) => (
-                  <label key={option}>
-                    <input
-                      type="radio"
-                      name="role"
-                      value={option}
-                      checked={role === option}
-                      onChange={() => {
-                        setRole(option);
-                        setSignupError('');
-                        setFileError('');
-                      }}
-                    />
-                    {option}
-                  </label>
-                )
-              )}
+
+              {[
+                'Senior',
+                'Family Caregiver',
+                'Volunteer'
+              ].map((option) => (
+
+                <label key={option}>
+
+                  <input
+                    type="radio"
+                    name="role"
+                    value={option}
+                    checked={role === option}
+                    onChange={() => {
+                      setRole(option);
+                      setSignupError('');
+                      setFileError('');
+                    }}
+                  />
+
+                  {option}
+
+                </label>
+
+              ))}
+
             </div>
 
             <div className="signup-fields">
+
               <div className="signup-row">
+
                 <div className="signup-field">
-                  <label htmlFor="fullName">Full name</label>
+
+                  <label htmlFor="fullName">
+                    Full name
+                  </label>
+
                   <input
                     type="text"
                     id="fullName"
@@ -413,10 +653,15 @@ function Signup() {
                     minLength={2}
                     required
                   />
+
                 </div>
 
                 <div className="signup-field">
-                  <label htmlFor="phone">Phone number</label>
+
+                  <label htmlFor="phone">
+                    Phone number
+                  </label>
+
                   <input
                     type="tel"
                     id="phone"
@@ -427,11 +672,17 @@ function Signup() {
                     title="Enter a 10-digit phone number starting with 05"
                     required
                   />
+
                 </div>
+
               </div>
 
               <div className="signup-field">
-                <label htmlFor="signupEmail">Email</label>
+
+                <label htmlFor="signupEmail">
+                  Email
+                </label>
+
                 <input
                   type="email"
                   id="signupEmail"
@@ -439,40 +690,59 @@ function Signup() {
                   placeholder="name@example.com"
                   required
                 />
+
               </div>
+
             </div>
 
             <div className="signup-row signup-passwords">
+
               <div className="signup-field">
-                <label htmlFor="signupPassword">Password</label>
+
+                <label htmlFor="signupPassword">
+                  Password
+                </label>
 
                 <div className="signup-password-wrapper">
+
                   <input
                     type={showPassword ? 'text' : 'password'}
                     id="signupPassword"
                     placeholder="Create a password"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) =>
+                      setPassword(e.target.value)
+                    }
                     required
                   />
 
                   <button
                     type="button"
-                    onClick={() => setShowPassword(!showPassword)}
+                    onClick={() =>
+                      setShowPassword(!showPassword)
+                    }
                   >
                     {showPassword ? 'Hide' : 'Show'}
                   </button>
+
                 </div>
+
               </div>
 
               <div className="signup-field">
+
                 <label htmlFor="confirmPassword">
                   Confirm password
                 </label>
 
                 <div className="signup-password-wrapper">
+
                   <input
-                    type={showConfirmPassword ? 'text' : 'password'}
+                    type={
+                      showConfirmPassword
+                        ? 'text'
+                        : 'password'
+                    }
                     id="confirmPassword"
                     placeholder="Re-enter your password"
                     value={confirmPassword}
@@ -485,21 +755,29 @@ function Signup() {
                   <button
                     type="button"
                     onClick={() =>
-                      setShowConfirmPassword(!showConfirmPassword)
+                      setShowConfirmPassword(
+                        !showConfirmPassword
+                      )
                     }
                   >
                     {showConfirmPassword ? 'Hide' : 'Show'}
                   </button>
+
                 </div>
+
               </div>
+
             </div>
 
             <p className="password-hint">
-              At least 8 characters, with upper case, lower case and a number.
+              At least 8 characters, with upper case,
+              lower case and a number.
             </p>
 
             {role === 'Volunteer' && (
+
               <div className="volunteer-upload">
+
                 <label htmlFor="volunteerFile">
                   ID / Vetting Information
                 </label>
@@ -508,12 +786,17 @@ function Signup() {
                   htmlFor="volunteerFile"
                   className="upload-box"
                 >
+
                   <span>
                     {volunteerFile
                       ? volunteerFile.name
                       : 'Upload ID or vetting document'}
                   </span>
-                  <small>PDF, JPG or PNG, up to 5 MB</small>
+
+                  <small>
+                    PDF, JPG or PNG, up to 5 MB
+                  </small>
+
                 </label>
 
                 <input
@@ -535,11 +818,15 @@ function Signup() {
                   Volunteer accounts require admin approval
                   before you can accept tasks.
                 </p>
+
               </div>
+
             )}
 
             <div className="signup-terms">
+
               <label>
+
                 <input
                   type="checkbox"
                   checked={agreeToTerms}
@@ -547,10 +834,13 @@ function Signup() {
                     setAgreeToTerms(e.target.checked)
                   }
                 />
+
                 <span>
                   I agree to the Terms and Privacy Policy
                 </span>
+
               </label>
+
             </div>
 
             {signupError && (
@@ -559,98 +849,227 @@ function Signup() {
               </p>
             )}
 
-            <button type="submit" className="create-account-btn" disabled={submitting}>
-              {submitting ? 'Creating account...' : 'Create Account'}
+            <button
+              type="submit"
+              className="create-account-btn"
+              disabled={submitting}
+            >
+              {submitting
+                ? 'Creating account...'
+                : 'Create Account'}
             </button>
 
             <p className="signup-login-link">
               Already have an account?{' '}
-              <Link to="/login">Log In</Link>
+              <Link to="/login">
+                Log In
+              </Link>
             </p>
+
           </form>
+
         </div>
       </div>
     </>
   );
 }
 
+
+// =====================================================
+// ACCOUNT ACTIVATION
+// =====================================================
+
 function ActivationLayout({ icon, title, children }) {
   return (
     <>
       <Navbar />
+
       <main className="signup-page activation-page">
+
         <section className="signup-card activation-card">
-          <div className="activation-icon" aria-hidden="true">
+
+          <div
+            className="activation-icon"
+            aria-hidden="true"
+          >
             {icon}
           </div>
+
           <h2>{title}</h2>
+
           {children}
+
         </section>
+
       </main>
     </>
   );
 }
 
+
 function CheckEmail() {
-  const signup = JSON.parse(sessionStorage.getItem('silvernestSignup') || '{}');
+  const signup = JSON.parse(
+    sessionStorage.getItem('silvernestSignup') || '{}'
+  );
+
   const email = signup.email;
+
   const [message, setMessage] = useState('');
 
   async function resendEmail() {
     if (!email) {
-      setMessage('Please sign up again so we know where to send the link.');
+      setMessage(
+        'Please sign up again so we know where to send the link.'
+      );
       return;
     }
+
     try {
-      await apiFetch('/auth/resend-activation', { method: 'POST', body: { email } });
+      await apiFetch('/auth/resend-activation', {
+        method: 'POST',
+        body: { email }
+      });
+
       setMessage('A new activation link has been sent.');
+
     } catch (err) {
       setMessage(err.message);
     }
   }
 
   return (
-    <ActivationLayout icon="✉" title="Check your email to activate your account">
-      <p>We sent an activation link to <strong>{email || 'your email address'}</strong>. Click the link to finish setting up your account.</p>
-      <button type="button" className="activation-secondary-btn" onClick={resendEmail}>Resend activation email</button>
-      {message && <p className="activation-message">{message}</p>}
-      <Link to="/signup" className="activation-back">Back to Sign Up</Link>
+    <ActivationLayout
+      icon="✉"
+      title="Check your email to activate your account"
+    >
+
+      <p>
+        We sent an activation link to{' '}
+        <strong>
+          {email || 'your email address'}
+        </strong>.
+        Click the link to finish setting up your account.
+      </p>
+
+      <button
+        type="button"
+        className="activation-secondary-btn"
+        onClick={resendEmail}
+      >
+        Resend activation email
+      </button>
+
+      {message && (
+        <p className="activation-message">
+          {message}
+        </p>
+      )}
+
+      <Link
+        to="/signup"
+        className="activation-back"
+      >
+        Back to Sign Up
+      </Link>
+
     </ActivationLayout>
   );
 }
+
 
 function VolunteerPending() {
   return (
-    <ActivationLayout icon="◷" title="Your application is waiting for admin approval">
-      <p>Thanks for confirming your email. An administrator is reviewing your verification document. You can accept tasks once you are approved.</p>
-      <Link to="/" className="create-account-btn activation-primary-btn">Back to Home</Link>
+    <ActivationLayout
+      icon="◷"
+      title="Your application is waiting for admin approval"
+    >
+
+      <p>
+        Thanks for confirming your email.
+        An administrator is reviewing your verification
+        document. You can accept tasks once you are approved.
+      </p>
+
+      <Link
+        to="/"
+        className="create-account-btn activation-primary-btn"
+      >
+        Back to Home
+      </Link>
+
     </ActivationLayout>
   );
 }
 
+
 function ActivationExpired() {
-  const [email, setEmail] = useState(JSON.parse(sessionStorage.getItem('silvernestSignup') || '{}').email || '');
+  const [email, setEmail] = useState(
+    JSON.parse(
+      sessionStorage.getItem('silvernestSignup') || '{}'
+    ).email || ''
+  );
+
   const [message, setMessage] = useState('');
 
   async function resend() {
     try {
-      await apiFetch('/auth/resend-activation', { method: 'POST', body: { email } });
-      setMessage('If that account needs activation, a new link has been sent.');
+      await apiFetch('/auth/resend-activation', {
+        method: 'POST',
+        body: { email }
+      });
+
+      setMessage(
+        'If that account needs activation, a new link has been sent.'
+      );
+
     } catch (err) {
       setMessage(err.message);
     }
   }
 
   return (
-    <ActivationLayout icon="!" title="This activation link is invalid or has expired">
-      <p>For your security, activation links expire after 24 hours. Request a new one below.</p>
-      <input type="email" placeholder="Your email address" value={email} onChange={(e) => setEmail(e.target.value)} />
-      <button type="button" className="create-account-btn activation-primary-btn" onClick={resend}>Resend activation email</button>
-      {message && <p className="activation-message">{message}</p>}
-      <Link to="/signup" className="activation-back">Back to Sign Up</Link>
+    <ActivationLayout
+      icon="!"
+      title="This activation link is invalid or has expired"
+    >
+
+      <p>
+        For your security, activation links expire after
+        24 hours. Request a new one below.
+      </p>
+
+      <input
+        type="email"
+        placeholder="Your email address"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+      />
+
+      <button
+        type="button"
+        className="create-account-btn activation-primary-btn"
+        onClick={resend}
+      >
+        Resend activation email
+      </button>
+
+      {message && (
+        <p className="activation-message">
+          {message}
+        </p>
+      )}
+
+      <Link
+        to="/signup"
+        className="activation-back"
+      >
+        Back to Sign Up
+      </Link>
+
     </ActivationLayout>
   );
 }
+
 
 function AccountActivated() {
   return (
@@ -658,18 +1077,27 @@ function AccountActivated() {
       icon="✓"
       title="Your account is active"
     >
+
       <p>
-        Thanks for confirming your email. You can now log in
-        to SilverNest.
+        Thanks for confirming your email.
+        You can now log in to SilverNest.
       </p>
 
-      <Link to="/login" className="create-account-btn activation-primary-btn">
+      <Link
+        to="/login"
+        className="create-account-btn activation-primary-btn"
+      >
         Log In
       </Link>
+
     </ActivationLayout>
   );
 }
 
+
+// =====================================================
+// HOME PAGE
+// =====================================================
 
 function HomePage() {
   return (
@@ -680,180 +1108,383 @@ function HomePage() {
       <PlaceForEveryone />
       <Message />
     </>
-  )
+  );
 }
+
+
+// =====================================================
+// FOOTER PAGES
+// =====================================================
+
 function About() {
   return (
     <div className="footer-page">
+
       <h1>About SilverNest</h1>
+
       <p>
-        SilverNest connects seniors and family caregivers with
-        vetted local volunteers for everyday non-medical
+        SilverNest connects seniors and family caregivers
+        with vetted local volunteers for everyday non-medical
         assistance and companionship.
       </p>
 
       <h2>Our Mission</h2>
+
       <p>
         To build a supportive community where seniors can
         receive trusted help while staying independent.
       </p>
+
     </div>
   );
 }
 
+
 function Contact() {
   return (
     <div className="footer-page">
+
       <h1>Contact Us</h1>
-      <p>Have a question or need assistance?</p>
+
+      <p>
+        Have a question or need assistance?
+      </p>
 
       <h2>Get in Touch</h2>
+
       <p>
         Contact the SilverNest support team for help with
         your account, volunteer registration, or assistance requests.
       </p>
 
-      <p>Our team is here to support you.</p>
+      <p>
+        Our team is here to support you.
+      </p>
+
     </div>
   );
 }
 
+
 function Safety() {
   return (
     <div className="footer-page">
+
       <h1>Safety at SilverNest</h1>
-      <p>Your safety and trust are our priorities.</p>
+
+      <p>
+        Your safety and trust are our priorities.
+      </p>
 
       <h2>Volunteer Verification</h2>
+
       <p>
         Volunteers must complete a verification process
         and receive administrator approval before helping seniors.
       </p>
 
       <h2>Non-Medical Assistance</h2>
+
       <p>
         SilverNest volunteers provide everyday assistance
         and companionship, not medical treatment or emergency services.
       </p>
 
       <h2>Report a Concern</h2>
+
       <p>
         Users can report safety concerns for administrator review.
       </p>
+
     </div>
   );
 }
 
+
 function PrivacyPolicy() {
   return (
     <div className="footer-page">
+
       <h1>Privacy Policy</h1>
+
       <p>
         SilverNest is designed to respect the privacy
         of seniors, caregivers, and volunteers.
       </p>
 
       <h2>Information We Collect</h2>
+
       <p>
         Account information, contact details, and assistance
         request information may be used to support the platform.
       </p>
 
       <h2>How Information Is Used</h2>
+
       <p>
         Information supports account management,
         volunteer matching, and communication between users.
       </p>
 
       <h2>Privacy and Security</h2>
+
       <p>
         Personal information should only be accessible
         to authorized users for appropriate purposes.
       </p>
+
     </div>
   );
 }
 
+
 function Terms() {
   return (
     <div className="footer-page">
+
       <h1>Terms of Service</h1>
+
       <p>
         By using SilverNest, users agree to follow
         the platform's community guidelines.
       </p>
 
       <h2>Acceptable Use</h2>
+
       <p>
         Users must provide accurate information
         and treat other community members respectfully.
       </p>
 
       <h2>Volunteer Responsibilities</h2>
+
       <p>
         Volunteers must be approved before accepting requests
         and must only perform permitted non-medical tasks.
       </p>
 
       <h2>Platform Responsibilities</h2>
+
       <p>
         SilverNest provides a platform for coordinating
         community assistance and reporting concerns.
       </p>
+
     </div>
   );
 }
+
+
+// =====================================================
+// APPLICATION ROUTES
+// =====================================================
+
 function App() {
   const { pathname } = useLocation();
+
   return (
     <>
       <ScrollToSection />
+
       <Routes>
-        
-        <Route path="/" element={<HomePage />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
-        <Route path="/check-email" element={<CheckEmail />} />
-        <Route path="/activate/:token" element={<Activate />} />
-        <Route path="/account-activated" element={<AccountActivated />} />
-        <Route path="/activation-expired" element={<ActivationExpired />} />
-        <Route path="/volunteer-pending" element={<VolunteerPending />} />
-        <Route path="/senior" element={<ProtectedRoute roles={['senior']}><MemberFeatures /></ProtectedRoute>} />
-        <Route path="/caregiver" element={<ProtectedRoute roles={['caregiver']}><MemberFeatures /></ProtectedRoute>} />
-        <Route path="/volunteer" element={<ProtectedRoute roles={['volunteer']}><VolunteerDashboard /></ProtectedRoute>} />
-        <Route path="/about" element={<About />} />
-        <Route path="/contact" element={<Contact />} />
-        <Route path="/safety" element={<Safety />} />
-        <Route path="/privacy" element={<PrivacyPolicy />} />
-        <Route path="/terms" element={<Terms />} />
-        <Route path="/admin" element={<AdminDashboard />} />
-        <Route path="/admin/users" element={<AdminUsers />} />
-        <Route path="/admin/volunteers" element={<AdminVolunteers />} />
-        <Route path="/admin/requests" element={<AdminRequests />} />
-        <Route path="/admin/issues" element={<AdminIssues />} />
-        <Route path="/admin/statistics" element={<AdminStatistics />} />
-        <Route path="/admin/settings" element={<AdminSettings />} />
-        <Route path="/confirm-email/:token" element={<ConfirmEmail />} />
-      
-        <Route path="/admin" element={<AdminLayout><AdminDashboard /></AdminLayout>} />
-        <Route path="/admin/users" element={<AdminLayout><AdminUsers /></AdminLayout>} />
-        <Route path="/admin/volunteers" element={<AdminLayout><AdminVolunteers /></AdminLayout>} />
-        <Route path="/admin/requests" element={<AdminLayout><AdminRequests /></AdminLayout>} />
-        <Route path="/admin/issues" element={<AdminLayout><AdminIssues /></AdminLayout>} />
-        <Route path="/admin/statistics" element={<AdminLayout><AdminStatistics /></AdminLayout>} />
-        <Route path="/admin/settings" element={<AdminLayout><AdminSettings /></AdminLayout>} />
-        <Route path="/services" element={<><Navbar /><Services /></>} />
-        <Route path="*" element={<NotFound />}/>
 
+        {/* Public routes */}
 
+        <Route
+          path="/"
+          element={<HomePage />}
+        />
+
+        <Route
+          path="/login"
+          element={<Login />}
+        />
+
+        <Route
+          path="/signup"
+          element={<Signup />}
+        />
+
+        <Route
+          path="/services"
+          element={
+            <>
+              <Navbar />
+              <Services />
+            </>
+          }
+        />
+
+        {/* Account activation */}
+
+        <Route
+          path="/check-email"
+          element={<CheckEmail />}
+        />
+
+        <Route
+          path="/activate/:token"
+          element={<Activate />}
+        />
+
+        <Route
+          path="/account-activated"
+          element={<AccountActivated />}
+        />
+
+        <Route
+          path="/activation-expired"
+          element={<ActivationExpired />}
+        />
+
+        <Route
+          path="/confirm-email/:token"
+          element={<ConfirmEmail />}
+        />
+
+        <Route
+          path="/volunteer-pending"
+          element={<VolunteerPending />}
+        />
+
+        {/* Senior */}
+
+        <Route
+          path="/senior"
+          element={
+            <ProtectedRoute roles={['senior']}>
+              <MemberFeatures />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Caregiver */}
+
+        <Route
+          path="/caregiver"
+          element={
+            <ProtectedRoute roles={['caregiver']}>
+              <MemberFeatures />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Volunteer */}
+
+        <Route
+          path="/volunteer"
+          element={
+            <ProtectedRoute roles={['volunteer']}>
+              <VolunteerDashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Footer pages */}
+
+        <Route
+          path="/about"
+          element={<About />}
+        />
+
+        <Route
+          path="/contact"
+          element={<Contact />}
+        />
+
+        <Route
+          path="/safety"
+          element={<Safety />}
+        />
+
+        <Route
+          path="/privacy"
+          element={<PrivacyPolicy />}
+        />
+
+        <Route
+          path="/terms"
+          element={<Terms />}
+        />
+
+        {/* Protected admin routes */}
+
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute roles={['admin']}>
+              <AdminDashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/users"
+          element={
+            <ProtectedRoute roles={['admin']}>
+              <AdminUsers />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/volunteers"
+          element={
+            <ProtectedRoute roles={['admin']}>
+              <AdminVolunteers />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/requests"
+          element={
+            <ProtectedRoute roles={['admin']}>
+              <AdminRequests />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/issues"
+          element={
+            <ProtectedRoute roles={['admin']}>
+              <AdminIssues />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/statistics"
+          element={
+            <ProtectedRoute roles={['admin']}>
+              <AdminStatistics />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/settings"
+          element={
+            <ProtectedRoute roles={['admin']}>
+              <AdminSettings />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Not found */}
+
+        <Route
+          path="*"
+          element={<NotFound />}
+        />
 
       </Routes>
+
       {!pathname.startsWith('/admin') && <Footer />}
 
     </>
   );
 }
 
-export default App
-
-
+export default App;
