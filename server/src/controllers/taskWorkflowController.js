@@ -1,537 +1,491 @@
-
 import mongoose from 'mongoose'
 import Task from '../models/Task.js'
 import CaregiverLink from '../models/CaregiverLink.js'
-import notify from '../services/notify.js'
+import { notify } from '../services/notificationService.js'
 
-
-// Helper: Check whether the user can review a task
-const canReviewTask = async (user, task) => {
-  if (user.role === 'senior') {
-    return String(task.senior) === String(user._id)
-  }
-
+async function canManageSeniorTask(user, task) {
+  if (user.role === 'admin') return true
+  if (user.role === 'senior' && String(task.senior) === String(user._id)) return true
   if (user.role === 'caregiver') {
-    const link = await CaregiverLink.exists({
+    const link = await CaregiverLink.findOne({
       senior: task.senior,
       caregiver: user._id,
-      status: 'active'
+      status: 'active',
     })
-
     return Boolean(link)
   }
-
   return false
 }
 
+export async function approveVolunteer(req, res, next) {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+    }
 
-// Helper: Notify senior and linked caregivers
-const notifyTaskParticipants = async (
-  task,
-  sender,
-  title,
-  message
-) => {
-  const links = await CaregiverLink.find({
-    senior: task.senior,
-    status: 'active'
-  })
+    const task = await Task.findById(req.params.id).select('+location')
+    if (!task) {
+      return res.status(404).json({ message: 'Task not found', errors: [] })
+    }
 
-  const recipients = new Set([
-    String(task.senior),
-    ...links.map(link => String(link.caregiver))
-  ])
+    if (!(await canManageSeniorTask(req.user, task))) {
+      return res.status(403).json({
+        message: 'You do not have permission to approve volunteers for this task',
+        errors: [],
+      })
+    }
 
-  for (const recipient of recipients) {
+    if (task.status !== 'Volunteer Requested' || !task.requestedVolunteer) {
+      return res.status(409).json({
+        message: 'No pending volunteer request to approve on this task',
+        errors: [],
+      })
+    }
+
+    const volunteerId = task.requestedVolunteer
+    task.assignedVolunteer = volunteerId
+    task.status = 'Assigned'
+    task.history.push({
+      action: 'volunteer_approved',
+      previousStatus: 'Volunteer Requested',
+      newStatus: 'Assigned',
+      performedBy: req.user._id,
+      note: 'Volunteer approved and assigned to task',
+    })
+    await task.save()
+
     await notify({
-      recipient,
-      sender,
-      title,
-      message,
-      type: 'task',
-      task: task._id
+      recipient: volunteerId,
+      sender: req.user._id,
+      type: 'task_update',
+      title: 'Your volunteer request was approved',
+      message: `You have been assigned to the task in ${task.generalArea}. Exact address details are now unlocked.`,
+      relatedTask: task._id,
     })
+
+    res.json({ task })
+  } catch (err) {
+    next(err)
   }
 }
 
-
-// PATCH /api/tasks/:id/start
-export const startTask = async (req, res, next) => {
+export async function rejectVolunteer(req, res, next) {
   try {
-    const { id } = req.params
-    const volunteerId = req.user._id
-
-    if (!mongoose.isValidObjectId(id)) {
-      return res.status(400).json({
-        message: 'Invalid task ID',
-        errors: []
-      })
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
     }
 
-    if (req.user.role !== 'volunteer') {
-      return res.status(403).json({
-        message: 'Only volunteers can start tasks',
-        errors: []
-      })
-    }
-
-    const task = await Task.findById(id)
-
+    const task = await Task.findById(req.params.id)
     if (!task) {
-      return res.status(404).json({
-        message: 'Task not found',
-        errors: []
-      })
+      return res.status(404).json({ message: 'Task not found', errors: [] })
     }
 
-    if (
-      String(task.assignedVolunteer) !==
-      String(volunteerId)
-    ) {
+    if (!(await canManageSeniorTask(req.user, task))) {
       return res.status(403).json({
-        message: 'You are not assigned to this task',
-        errors: []
+        message: 'You do not have permission to reject volunteers for this task',
+        errors: [],
       })
     }
 
-    // Atomically change Assigned to In Progress
-    const updatedTask = await Task.findOneAndUpdate(
-      {
-        _id: id,
-        assignedVolunteer: volunteerId,
-        status: 'Assigned'
-      },
-      {
-        $set: {
-          status: 'In Progress',
-          startedAt: new Date()
-        },
-        $push: {
-          history: {
-            action: 'Task Started',
-            previousStatus: 'Assigned',
-            newStatus: 'In Progress',
-            performedBy: volunteerId,
-            timestamp: new Date()
-          }
-        }
-      },
-      {
-        new: true,
-        runValidators: true
-      }
-    )
-
-    if (!updatedTask) {
+    if (task.status !== 'Volunteer Requested' || !task.requestedVolunteer) {
       return res.status(409).json({
-        message: 'Task cannot be started in its current status',
-        errors: []
+        message: 'No pending volunteer request to reject on this task',
+        errors: [],
       })
     }
 
-    await notifyTaskParticipants(
-      updatedTask,
-      volunteerId,
-      'Task Started',
-      'The assigned volunteer has started the task.'
-    )
+    const rejectedVolunteerId = task.requestedVolunteer
+    const reason = req.body?.reason?.trim() || 'Volunteer request was declined'
 
-    return res.status(200).json({
-      message: 'Task started successfully',
-      task: updatedTask
+    task.requestedVolunteer = null
+    task.assignedVolunteer = null
+    task.status = 'Open'
+    task.history.push({
+      action: 'volunteer_rejected',
+      previousStatus: 'Volunteer Requested',
+      newStatus: 'Open',
+      performedBy: req.user._id,
+      note: reason,
+    })
+    await task.save()
+
+    await notify({
+      recipient: rejectedVolunteerId,
+      sender: req.user._id,
+      type: 'task_update',
+      title: 'Volunteer request declined',
+      message: `Your request for the task in ${task.generalArea} was not selected.`,
+      relatedTask: task._id,
     })
 
-  } catch (error) {
-    next(error)
+    res.json({ task })
+  } catch (err) {
+    next(err)
   }
 }
 
-
-// POST /api/tasks/:id/complete
-export const completeTask = async (req, res, next) => {
+export async function startTask(req, res, next) {
   try {
-    const { id } = req.params
-    const { completionNotes } = req.body
-    const volunteerId = req.user._id
-
-    if (!mongoose.isValidObjectId(id)) {
-      return res.status(400).json({
-        message: 'Invalid task ID',
-        errors: []
-      })
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
     }
 
-    if (req.user.role !== 'volunteer') {
-      return res.status(403).json({
-        message: 'Only volunteers can submit completion',
-        errors: []
-      })
-    }
-
-    // Validate required completion notes
-    if (
-      typeof completionNotes !== 'string' ||
-      !completionNotes.trim() ||
-      completionNotes.length > 1000
-    ) {
-      return res.status(400).json({
-        message: 'Valid completion notes are required',
-        errors: []
-      })
-    }
-
-    const task = await Task.findById(id)
-
+    const task = await Task.findById(req.params.id).select('+location')
     if (!task) {
-      return res.status(404).json({
-        message: 'Task not found',
-        errors: []
-      })
+      return res.status(404).json({ message: 'Task not found', errors: [] })
     }
 
-    if (
-      String(task.assignedVolunteer) !==
-      String(volunteerId)
-    ) {
+    if (!task.assignedVolunteer || String(task.assignedVolunteer) !== String(req.user._id)) {
       return res.status(403).json({
-        message: 'You are not assigned to this task',
-        errors: []
+        message: 'Only the assigned volunteer can start this task',
+        errors: [],
       })
     }
 
-    // Optional photo must come from trusted upload middleware
-    let completionPhoto = null
+    if (task.status !== 'Assigned') {
+      return res.status(409).json({
+        message: 'Task must be in Assigned status before starting',
+        errors: [],
+      })
+    }
 
+    task.status = 'In Progress'
+    task.startedAt = new Date()
+    task.history.push({
+      action: 'task_started',
+      previousStatus: 'Assigned',
+      newStatus: 'In Progress',
+      performedBy: req.user._id,
+      note: 'Volunteer started working on the task',
+    })
+    await task.save()
+
+    await notify({
+      recipient: task.senior,
+      sender: req.user._id,
+      type: 'task_update',
+      title: 'Your task is now in progress',
+      message: `${req.user.fullName} has started your scheduled task.`,
+      relatedTask: task._id,
+    })
+
+    res.json({ task })
+  } catch (err) {
+    next(err)
+  }
+}
+
+export async function submitTaskCompletion(req, res, next) {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+    }
+
+    const task = await Task.findById(req.params.id)
+    if (!task) {
+      return res.status(404).json({ message: 'Task not found', errors: [] })
+    }
+
+    if (!task.assignedVolunteer || String(task.assignedVolunteer) !== String(req.user._id)) {
+      return res.status(403).json({
+        message: 'Only the assigned volunteer can submit completion',
+        errors: [],
+      })
+    }
+
+    if (task.status !== 'In Progress') {
+      return res.status(409).json({
+        message: 'Task must be In Progress before submitting completion',
+        errors: [],
+      })
+    }
+
+    const completionNotes = req.body?.completionNotes?.trim()
+    if (!completionNotes) {
+      return res.status(400).json({
+        message: 'Completion notes are required',
+        errors: [{ field: 'completionNotes', message: 'Please provide completion notes' }],
+      })
+    }
+
+    task.completionNotes = completionNotes
     if (req.file) {
-      const allowedTypes = [
-        'image/jpeg',
-        'image/png'
-      ]
-
-      if (
-        !allowedTypes.includes(req.file.mimetype) ||
-        req.file.size > 5 * 1024 * 1024
-      ) {
-        return res.status(400).json({
-          message: 'Invalid completion photo',
-          errors: []
-        })
-      }
-
-      // Store a private server-generated reference
-      completionPhoto = req.file.filename
-
-      if (!completionPhoto) {
-        return res.status(400).json({
-          message: 'Invalid photo storage reference',
-          errors: []
-        })
-      }
+      task.completionPhoto = req.file.filename
     }
-
-    const updatedTask = await Task.findOneAndUpdate(
-      {
-        _id: id,
-        assignedVolunteer: volunteerId,
-        status: 'In Progress'
-      },
-      {
-        $set: {
-          status: 'Awaiting Review',
-          completionNotes: completionNotes.trim(),
-          completionPhoto,
-          submittedAt: new Date()
-        },
-        $unset: {
-          rejectionReason: '',
-          reviewedBy: '',
-          reviewedAt: ''
-        },
-        $push: {
-          history: {
-            action: 'Completion Submitted',
-            previousStatus: 'In Progress',
-            newStatus: 'Awaiting Review',
-            performedBy: volunteerId,
-            timestamp: new Date()
-          }
-        }
-      },
-      {
-        new: true,
-        runValidators: true
-      }
-    )
-
-    if (!updatedTask) {
-      return res.status(409).json({
-        message: 'Task cannot be completed in its current status',
-        errors: []
-      })
-    }
-
-    await notifyTaskParticipants(
-      updatedTask,
-      volunteerId,
-      'Completion Submitted',
-      'A volunteer has submitted a task for review.'
-    )
-
-    return res.status(200).json({
-      message: 'Completion submitted successfully',
-      task: updatedTask
+    task.submittedAt = new Date()
+    task.status = 'Awaiting Review'
+    task.rejectionReason = undefined
+    task.history.push({
+      action: 'completion_submitted',
+      previousStatus: 'In Progress',
+      newStatus: 'Awaiting Review',
+      performedBy: req.user._id,
+      note: completionNotes,
     })
+    await task.save()
 
-  } catch (error) {
-    next(error)
+    const links = await CaregiverLink.find({
+      senior: task.senior,
+      status: 'active',
+    }).select('caregiver')
+
+    const recipientIds = new Set([
+      String(task.senior),
+      String(task.creator),
+      ...links.map((l) => String(l.caregiver)),
+    ])
+
+    await Promise.all(
+      [...recipientIds].map((recipientId) =>
+        notify({
+          recipient: recipientId,
+          sender: req.user._id,
+          type: 'task_update',
+          title: 'Task completed — awaiting your review',
+          message: `${req.user.fullName} submitted completion for your task. Please review and approve.`,
+          relatedTask: task._id,
+        })
+      )
+    )
+
+    res.json({ task })
+  } catch (err) {
+    next(err)
   }
 }
 
-
-// PATCH /api/tasks/:id/review-completion
-export const reviewCompletion = async (req, res, next) => {
+export async function approveTaskCompletion(req, res, next) {
   try {
-    const { id } = req.params
-    const { decision, rejectionReason } = req.body
-    const reviewerId = req.user._id
-
-    if (!mongoose.isValidObjectId(id)) {
-      return res.status(400).json({
-        message: 'Invalid task ID',
-        errors: []
-      })
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
     }
 
-    if (!['approve', 'reject'].includes(decision)) {
-      return res.status(400).json({
-        message: 'Decision must be approve or reject',
-        errors: []
-      })
+    const existing = await Task.findById(req.params.id)
+    if (!existing) {
+      return res.status(404).json({ message: 'Task not found', errors: [] })
     }
 
-    if (
-      decision === 'reject' &&
-      (
-        typeof rejectionReason !== 'string' ||
-        !rejectionReason.trim() ||
-        rejectionReason.length > 500
-      )
-    ) {
-      return res.status(400).json({
-        message: 'A valid rejection reason is required',
-        errors: []
-      })
-    }
-
-    const task = await Task.findById(id)
-
-    if (!task) {
-      return res.status(404).json({
-        message: 'Task not found',
-        errors: []
-      })
-    }
-
-    // Only the senior or an active linked caregiver
-    const authorized = await canReviewTask(
-      req.user,
-      task
-    )
-
-    if (!authorized) {
+    if (!(await canManageSeniorTask(req.user, existing))) {
       return res.status(403).json({
-        message: 'You cannot review this task',
-        errors: []
+        message: 'You do not have permission to approve completion for this task',
+        errors: [],
       })
     }
 
-    if (
-      task.status !== 'Awaiting Review' ||
-      task.hoursCredited ||
-      !task.assignedVolunteer
-    ) {
+    if (existing.status !== 'Awaiting Review') {
       return res.status(409).json({
-        message: 'Task is not awaiting a valid review',
-        errors: []
+        message: 'Task is not awaiting completion review',
+        errors: [],
       })
     }
 
-    const approved = decision === 'approve'
+    const durationMs = existing.endTime.getTime() - existing.startTime.getTime()
+    const calculatedHours = Math.max(0, Math.round((durationMs / (1000 * 60 * 60)) * 100) / 100)
     const now = new Date()
 
-    let creditedHours = 0
-
-    if (approved) {
-      creditedHours =
-        (
-          task.endTime.getTime() -
-          task.startTime.getTime()
-        ) / (1000 * 60 * 60)
-
-      if (
-        !Number.isFinite(creditedHours) ||
-        creditedHours <= 0
-      ) {
-        return res.status(400).json({
-          message: 'Invalid task duration',
-          errors: []
-        })
-      }
-    }
-
-    const newStatus = approved
-      ? 'Completed'
-      : 'In Progress'
-
-    const updateFields = {
-      status: newStatus,
-      reviewedBy: reviewerId,
-      reviewedAt: now
-    }
-
-    if (approved) {
-      updateFields.completedAt = now
-      updateFields.creditedHours = creditedHours
-      updateFields.hoursCredited = true
-      updateFields.rejectionReason = ''
-    } else {
-      updateFields.rejectionReason =
-        rejectionReason.trim()
-    }
-
-    // Atomic review and service-hour credit
+    // Atomic update ensures hours are credited only once
     const updatedTask = await Task.findOneAndUpdate(
       {
-        _id: id,
+        _id: existing._id,
         status: 'Awaiting Review',
         hoursCredited: false,
-        assignedVolunteer: task.assignedVolunteer,
-        submittedAt: task.submittedAt,
-        startTime: task.startTime,
-        endTime: task.endTime
       },
       {
-        $set: updateFields,
+        $set: {
+          status: 'Completed',
+          hoursCredited: true,
+          creditedHours: calculatedHours,
+          completedAt: now,
+          reviewedBy: req.user._id,
+          reviewedAt: now,
+        },
         $push: {
           history: {
-            action: approved
-              ? 'Completion Approved'
-              : 'Completion Rejected',
+            action: 'completion_approved',
             previousStatus: 'Awaiting Review',
-            newStatus,
-            performedBy: reviewerId,
+            newStatus: 'Completed',
+            performedBy: req.user._id,
             timestamp: now,
-            note: approved
-              ? 'Service hours credited'
-              : rejectionReason.trim()
-          }
-        }
+            note: `Completion approved (${calculatedHours} service hours credited)`,
+          },
+        },
       },
-      {
-        new: true,
-        runValidators: true
-      }
+      { new: true }
     )
 
     if (!updatedTask) {
       return res.status(409).json({
-        message: 'Task has already been reviewed or changed',
-        errors: []
+        message: 'Completion has already been reviewed or hours already credited',
+        errors: [],
       })
     }
 
-    await notify({
-      recipient: updatedTask.assignedVolunteer,
-      sender: reviewerId,
-      title: approved
-        ? 'Completion Approved'
-        : 'Completion Rejected',
-      message: approved
-        ? `Your task was approved. ${creditedHours.toFixed(2)} hours credited.`
-        : 'Your completion was rejected. Please review the feedback.',
-      type: 'task',
-      task: updatedTask._id
-    })
+    if (updatedTask.assignedVolunteer) {
+      await notify({
+        recipient: updatedTask.assignedVolunteer,
+        sender: req.user._id,
+        type: 'task_update',
+        title: 'Task completion approved',
+        message: `Your task completion was approved and ${calculatedHours} service hours were credited.`,
+        relatedTask: updatedTask._id,
+      })
+    }
 
-    return res.status(200).json({
-      message: approved
-        ? 'Completion approved successfully'
-        : 'Completion rejected successfully',
-      task: updatedTask
-    })
-
-  } catch (error) {
-    next(error)
+    res.json({ task: updatedTask })
+  } catch (err) {
+    next(err)
   }
 }
 
-
-// GET /api/tasks/:id/timeline
-export const getTaskTimeline = async (req, res, next) => {
+export async function rejectTaskCompletion(req, res, next) {
   try {
-    const { id } = req.params
-    const userId = req.user._id
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+    }
 
-    if (!mongoose.isValidObjectId(id)) {
-      return res.status(400).json({
-        message: 'Invalid task ID',
-        errors: []
+    const task = await Task.findById(req.params.id)
+    if (!task) {
+      return res.status(404).json({ message: 'Task not found', errors: [] })
+    }
+
+    if (!(await canManageSeniorTask(req.user, task))) {
+      return res.status(403).json({
+        message: 'You do not have permission to reject completion for this task',
+        errors: [],
       })
     }
 
-    const task = await Task.findById(id)
+    if (task.status !== 'Awaiting Review') {
+      return res.status(409).json({
+        message: 'Task is not awaiting completion review',
+        errors: [],
+      })
+    }
+
+    const rejectionReason = req.body?.rejectionReason?.trim()
+    if (!rejectionReason) {
+      return res.status(400).json({
+        message: 'Rejection reason is required',
+        errors: [
+          { field: 'rejectionReason', message: 'Please explain why completion was rejected' },
+        ],
+      })
+    }
+
+    task.status = 'In Progress'
+    task.rejectionReason = rejectionReason
+    task.reviewedBy = req.user._id
+    task.reviewedAt = new Date()
+    task.history.push({
+      action: 'completion_rejected',
+      previousStatus: 'Awaiting Review',
+      newStatus: 'In Progress',
+      performedBy: req.user._id,
+      note: rejectionReason,
+    })
+    await task.save()
+
+    if (task.assignedVolunteer) {
+      await notify({
+        recipient: task.assignedVolunteer,
+        sender: req.user._id,
+        type: 'task_update',
+        title: 'Task completion needs follow-up',
+        message: `Completion was not approved: ${rejectionReason}`,
+        relatedTask: task._id,
+      })
+    }
+
+    res.json({ task })
+  } catch (err) {
+    next(err)
+  }
+}
+
+export async function cancelTask(req, res, next) {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+    }
+
+    const task = await Task.findById(req.params.id)
+    if (!task) {
+      return res.status(404).json({ message: 'Task not found', errors: [] })
+    }
+
+    if (!(await canManageSeniorTask(req.user, task))) {
+      return res.status(403).json({
+        message: 'You do not have permission to cancel this task',
+        errors: [],
+      })
+    }
+
+    if (['Completed', 'Cancelled'].includes(task.status)) {
+      return res.status(409).json({
+        message: `Cannot cancel a task that is already ${task.status}`,
+        errors: [],
+      })
+    }
+
+    const previousStatus = task.status
+    const reason = req.body?.reason?.trim() || 'Task cancelled'
+    const volunteerToNotify = task.assignedVolunteer || task.requestedVolunteer
+
+    task.status = 'Cancelled'
+    task.history.push({
+      action: 'task_cancelled',
+      previousStatus,
+      newStatus: 'Cancelled',
+      performedBy: req.user._id,
+      note: reason,
+    })
+    await task.save()
+
+    if (volunteerToNotify) {
+      await notify({
+        recipient: volunteerToNotify,
+        sender: req.user._id,
+        type: 'task_update',
+        title: 'Assigned task was cancelled',
+        message: `The task in ${task.generalArea} was cancelled. Reason: ${reason}`,
+        relatedTask: task._id,
+      })
+    }
+
+    res.json({ task })
+  } catch (err) {
+    next(err)
+  }
+}
+
+export async function getTaskTimeline(req, res, next) {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+    }
+
+    const task = await Task.findById(req.params.id)
+      .select('senior creator requestedVolunteer assignedVolunteer status history')
+      .populate('history.performedBy', 'fullName role')
 
     if (!task) {
-      return res.status(404).json({
-        message: 'Task not found',
-        errors: []
-      })
+      return res.status(404).json({ message: 'Task not found', errors: [] })
     }
 
-    let authorized = false
+    const isVolunteer =
+      (task.requestedVolunteer && String(task.requestedVolunteer) === String(req.user._id)) ||
+      (task.assignedVolunteer && String(task.assignedVolunteer) === String(req.user._id))
 
-    if (req.user.role === 'admin') {
-      authorized = true
-    }
-
-    else if (req.user.role === 'senior') {
-      authorized =
-        String(task.senior) === String(userId)
-    }
-
-    else if (req.user.role === 'volunteer') {
-      authorized =
-        String(task.assignedVolunteer) === String(userId)
-    }
-
-    else if (req.user.role === 'caregiver') {
-      authorized = Boolean(
-        await CaregiverLink.exists({
-          senior: task.senior,
-          caregiver: userId,
-          status: 'active'
-        })
-      )
-    }
-
-    if (!authorized) {
+    const allowed = isVolunteer || (await canManageSeniorTask(req.user, task))
+    if (!allowed) {
       return res.status(403).json({
-        message: 'You cannot access this task timeline',
-        errors: []
+        message: 'You do not have permission to view this task timeline',
+        errors: [],
       })
     }
 
-    const timeline = [...task.history].sort(
-      (a, b) => a.timestamp - b.timestamp
-    )
-
-    return res.status(200).json({
-      taskId: task._id,
-      status: task.status,
-      timeline
-    })
-
-  } catch (error) {
-    next(error)
+    res.json({ taskId: task._id, status: task.status, timeline: task.history })
+  } catch (err) {
+    next(err)
   }
 }
