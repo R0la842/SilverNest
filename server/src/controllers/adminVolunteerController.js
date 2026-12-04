@@ -3,7 +3,7 @@ import User, {
 } from "../models/User.js";
 import path from "path";
 import fs from "fs";
-import {VERIFICATION_DIR} from "../middleware/upload.js";
+import { VERIFICATION_DIR } from "../middleware/upload.js";
 // Format volunteer information
 function volunteerData(user) {
     return {
@@ -130,7 +130,33 @@ export async function updateVerification(req, res, next) {
                 errors: []
             });
         }
+        if (volunteerApprovalStatus === "approved") {
+            const applicant = await User.findOne({
+                _id: id,
+                role: "volunteer"
+            }).select("+verificationDocument");
 
+            if (!applicant) {
+                return res.status(404).json({
+                    message: "Volunteer not found",
+                    errors: []
+                });
+            }
+
+            if (!applicant.emailVerified) {
+                return res.status(400).json({
+                    message: "Email must be verified before approval",
+                    errors: []
+                });
+            }
+
+            if (!applicant.verificationDocument?.storageKey) {
+                return res.status(400).json({
+                    message: "Verification document is required",
+                    errors: []
+                });
+            }
+        }
         const volunteer = await User.findOneAndUpdate(
             {
                 _id: id,
