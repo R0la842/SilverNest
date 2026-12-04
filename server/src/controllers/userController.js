@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs'
-import {User,ROLES,ACCOUNT_STATUSES} from '../models/User.js'
+import User,{ROLES,ACCOUNT_STATUSES} from '../models/User.js'
 import { validateProfileUpdate, validatePasswordChange } from '../validators/userValidator.js'
 
 function profile(user) {
