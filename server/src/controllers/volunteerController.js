@@ -1,327 +1,207 @@
 import mongoose from 'mongoose'
 import Task from '../models/Task.js'
-import User from '../models/User.js'
 import CaregiverLink from '../models/CaregiverLink.js'
-import notify from '../services/notify.js'
+import { notify } from '../services/notificationService.js'
 
+function ensureApprovedVolunteer(user, res) {
+  if (user.role !== 'volunteer' || user.volunteerApprovalStatus !== 'approved') {
+    res.status(403).json({
+      message: 'Only approved volunteers can perform this action',
+      errors: [],
+    })
+    return false
+  }
+  return true
+}
 
-// GET /api/volunteer/tasks/available
-// Browse and filter available tasks
-
-export const getAvailableTasks = async (req, res, next) => {
+export async function listAvailableTasks(req, res, next) {
   try {
-    const { category, generalArea, search } = req.query
+    if (!ensureApprovedVolunteer(req.user, res)) return
 
+    const filter = { status: 'Open', safetyReviewFlag: false }
+    if (req.query.category) filter.category = req.query.category
+    if (req.query.generalArea) {
+      filter.generalArea = { $regex: req.query.generalArea.trim(), $options: 'i' }
+    }
+
+    // Never select private location for Open tasks
+    const tasks = await Task.find(filter)
+      .populate('category', 'name slug')
+      .populate('senior', 'fullName generalArea')
+      .sort({ startTime: 1 })
+      .limit(100)
+
+    res.json({ tasks })
+  } catch (err) {
+    next(err)
+  }
+}
+
+export async function listVolunteerTasks(req, res, next) {
+  try {
     const filter = {
-      status: 'Open',
-      requestedVolunteer: null,
-      assignedVolunteer: null,
-      startTime: { $gt: new Date() }
+      $or: [
+        { requestedVolunteer: req.user._id },
+        { assignedVolunteer: req.user._id },
+      ],
     }
 
-    // Filter by category
-    if (category) {
-      if (!mongoose.isValidObjectId(category)) {
-        return res.status(400).json({
-          message: 'Invalid category ID',
-          errors: []
-        })
-      }
-
-      filter.category = category
-    }
-
-    // Filter by general area
-    if (generalArea) {
-      if (
-        typeof generalArea !== 'string' ||
-        generalArea.length > 50
-      ) {
-        return res.status(400).json({
-          message: 'Invalid general area',
-          errors: []
-        })
-      }
-
-      filter.generalArea = generalArea.trim()
-    }
-
-    // Search by description
-    if (search) {
-      if (
-        typeof search !== 'string' ||
-        search.length > 50
-      ) {
-        return res.status(400).json({
-          message: 'Invalid search input',
-          errors: []
-        })
-      }
-
-      const escapedSearch = search.trim().replace(
-        /[.*+?^${}()|[\]\\]/g,
-        '\\$&'
-      )
-
-      filter.description = {
-        $regex: escapedSearch,
-        $options: 'i'
-      }
+    if (req.query.status) {
+      filter.status = req.query.status
     }
 
     const tasks = await Task.find(filter)
-      .select(
-        'category description generalArea ' +
-        'startTime endTime recurrence status'
-      )
-      .populate('category', 'name')
-      .sort({ startTime: 1 })
-
-    return res.status(200).json({
-      tasks
-    })
-
-  } catch (error) {
-    next(error)
-  }
-}
-
-
-// GET /api/volunteer/tasks
-// Retrieve the logged-in volunteer's tasks
-
-export const getVolunteerTasks = async (req, res, next) => {
-  try {
-    const volunteerId = req.user._id
-
-    // Tasks waiting for approval
-    const requestedTasks = await Task.find({
-      requestedVolunteer: volunteerId,
-      status: 'Volunteer Requested'
-    })
-      .select(
-        'category description generalArea ' +
-        'startTime endTime recurrence status'
-      )
-      .populate('category', 'name')
-
-    // Tasks already assigned to this volunteer
-    const assignedTasks = await Task.find({
-      assignedVolunteer: volunteerId,
-      status: {
-        $in: [
-          'Assigned',
-          'In Progress',
-          'Awaiting Review',
-          'Completed'
-        ]
-      }
-    })
-      .select(
-        'category description generalArea location ' +
-        'startTime endTime recurrence status ' +
-        'completionNotes rejectionReason creditedHours ' +
-        'startedAt submittedAt completedAt'
-      )
       .select('+location')
-      .populate('category', 'name')
+      .populate('category', 'name slug')
+      .populate('senior', 'fullName phone generalArea')
+      .sort({ startTime: -1 })
 
-    const tasks = [
-      ...requestedTasks,
-      ...assignedTasks
-    ].sort((a, b) => a.startTime - b.startTime)
+    // Hide exact address if volunteer is still pending approval on that task
+    const sanitized = tasks.map((t) => {
+      const obj = t.toObject()
+      const isApprovedForTask =
+        obj.assignedVolunteer &&
+        String(obj.assignedVolunteer) === String(req.user._id) &&
+        ['Assigned', 'In Progress', 'Awaiting Review', 'Completed'].includes(obj.status)
 
-    return res.status(200).json({
-      tasks
+      if (!isApprovedForTask) {
+        delete obj.location
+      }
+      return obj
     })
 
-  } catch (error) {
-    next(error)
+    res.json({ tasks: sanitized })
+  } catch (err) {
+    next(err)
   }
 }
 
-
-// PATCH /api/tasks/:id/claim
-// Claim an available task
-
-export const claimTask = async (req, res, next) => {
+export async function claimTask(req, res, next) {
   try {
-    const { id } = req.params
-    const volunteerId = req.user._id
+    if (!ensureApprovedVolunteer(req.user, res)) return
 
-    // Validate task ID
-    if (!mongoose.isValidObjectId(id)) {
-      return res.status(400).json({
-        message: 'Invalid task ID',
-        errors: []
-      })
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
     }
 
-    // Verify volunteer eligibility
-    const volunteer = await User.findById(volunteerId)
-
-    // Confirm these field names with Sidrah's User.js
-    if (
-      !volunteer ||
-      volunteer.role !== 'volunteer' ||
-      volunteer.accountStatus !== 'active' ||
-      volunteer.volunteerApproval !== 'approved'
-    ) {
-      return res.status(403).json({
-        message: 'Only approved active volunteers can claim tasks',
-        errors: []
-      })
-    }
-
-    // Find the requested task
-    const task = await Task.findById(id)
-
+    const task = await Task.findById(req.params.id)
     if (!task) {
-      return res.status(404).json({
-        message: 'Task not found',
-        errors: []
-      })
+      return res.status(404).json({ message: 'Task not found', errors: [] })
     }
 
-    // Verify task availability
-    if (
-      task.status !== 'Open' ||
-      task.requestedVolunteer ||
-      task.assignedVolunteer ||
-      task.startTime <= new Date()
-    ) {
+    if (task.status !== 'Open' || task.safetyReviewFlag) {
       return res.status(409).json({
-        message: 'Task is no longer available',
-        errors: []
+        message: 'This task is no longer available to claim',
+        errors: [],
       })
     }
 
-    // Check schedule conflicts
-    const conflictingTask = await Task.findOne({
+    // Check overlapping active tasks for this volunteer
+    const conflict = await Task.findOne({
       _id: { $ne: task._id },
-      assignedVolunteer: volunteerId,
-      status: {
-        $in: ['Assigned', 'In Progress', 'Awaiting Review']
-      },
+      $or: [
+        { requestedVolunteer: req.user._id },
+        { assignedVolunteer: req.user._id },
+      ],
+      status: { $in: ['Volunteer Requested', 'Assigned', 'In Progress'] },
       startTime: { $lt: task.endTime },
-      endTime: { $gt: task.startTime }
+      endTime: { $gt: task.startTime },
     })
 
-    if (conflictingTask) {
+    if (conflict) {
       return res.status(409).json({
-        message: 'This task conflicts with your schedule',
-        errors: []
+        message: 'You already have another task scheduled during this time window',
+        errors: [],
       })
     }
 
-    // Atomically claim the task
-    const claimedTask = await Task.findOneAndUpdate(
-      {
-        _id: id,
-        status: 'Open',
-        requestedVolunteer: null,
-        assignedVolunteer: null,
-        startTime: task.startTime,
-        endTime: task.endTime,
-        $expr: { $gt: ['$startTime', '$$NOW'] }
-      },
-      {
-        $set: {
-          requestedVolunteer: volunteerId,
-          status: 'Volunteer Requested'
-        },
-        $push: {
-          history: {
-            action: 'Task Claimed',
-            previousStatus: 'Open',
-            newStatus: 'Volunteer Requested',
-            performedBy: volunteerId,
-            timestamp: new Date(),
-            note: 'Volunteer requested this task'
-          }
-        }
-      },
-      {
-        new: true,
-        runValidators: true
-      }
-    ).select(
-      'category description generalArea ' +
-      'startTime endTime status requestedVolunteer'
-    )
+    task.requestedVolunteer = req.user._id
+    task.status = 'Volunteer Requested'
+    task.history.push({
+      action: 'volunteer_claimed',
+      previousStatus: 'Open',
+      newStatus: 'Volunteer Requested',
+      performedBy: req.user._id,
+      note: `${req.user.fullName} requested to volunteer for this task`,
+    })
+    await task.save()
 
-    // Another volunteer may have claimed it first
-    if (!claimedTask) {
-      return res.status(409).json({
-        message: 'Task is no longer available',
-        errors: []
-      })
-    }
-
-    // Find linked caregivers
+    // Notify senior and linked active caregivers
     const links = await CaregiverLink.find({
       senior: task.senior,
-      status: 'active'
-    })
+      status: 'active',
+    }).select('caregiver')
 
-    // Notify caregivers, or the senior if no caregiver exists
-    const recipients = links.length > 0
-      ? links.map(link => String(link.caregiver))
-      : [String(task.senior)]
+    const recipientIds = new Set([
+      String(task.senior),
+      String(task.creator),
+      ...links.map((l) => String(l.caregiver)),
+    ])
 
-    for (const recipient of new Set(recipients)) {
-      await notify({
-        recipient,
-        sender: volunteerId,
-        title: 'New Volunteer Request',
-        message: 'A volunteer has requested your task.',
-        type: 'task',
-        task: task._id
-      })
-    }
+    await Promise.all(
+      [...recipientIds].map((recipientId) =>
+        notify({
+          recipient: recipientId,
+          sender: req.user._id,
+          type: 'task_update',
+          title: 'Volunteer requested your task',
+          message: `${req.user.fullName} offered to help with your task in ${task.generalArea}. Please review and approve.`,
+          relatedTask: task._id,
+        })
+      )
+    )
 
-    return res.status(200).json({
-      message: 'Task claimed successfully. Awaiting approval.',
-      task: claimedTask
-    })
-
-  } catch (error) {
-    next(error)
+    res.json({ task })
+  } catch (err) {
+    next(err)
   }
 }
 
-
-// GET /api/volunteer/hours
-// Retrieve approved volunteer service hours
-
-export const getVolunteerHours = async (req, res, next) => {
+export async function unclaimTask(req, res, next) {
   try {
-    const volunteerId = req.user._id
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+    }
 
-    const tasks = await Task.find({
-      assignedVolunteer: volunteerId,
-      status: 'Completed',
-      hoursCredited: true
+    const task = await Task.findById(req.params.id)
+    if (!task) {
+      return res.status(404).json({ message: 'Task not found', errors: [] })
+    }
+
+    const isRequested =
+      task.requestedVolunteer && String(task.requestedVolunteer) === String(req.user._id)
+    const isAssigned =
+      task.assignedVolunteer && String(task.assignedVolunteer) === String(req.user._id)
+
+    if (!isRequested && !isAssigned) {
+      return res.status(403).json({
+        message: 'You are not assigned to this task',
+        errors: [],
+      })
+    }
+
+    if (!['Volunteer Requested', 'Assigned'].includes(task.status)) {
+      return res.status(409).json({
+        message: 'Cannot cancel claim once the task is already in progress or completed',
+        errors: [],
+      })
+    }
+
+    const previousStatus = task.status
+    task.requestedVolunteer = null
+    task.assignedVolunteer = null
+    task.status = 'Open'
+    task.history.push({
+      action: 'volunteer_unclaimed',
+      previousStatus,
+      newStatus: 'Open',
+      performedBy: req.user._id,
+      note: req.body?.reason?.trim() || 'Volunteer withdrew before task started',
     })
-      .select(
-        'category description startTime endTime ' +
-        'completedAt creditedHours'
-      )
-      .populate('category', 'name')
-      .sort({ completedAt: -1 })
+    await task.save()
 
-    const totalHours = tasks.reduce(
-      (total, task) => total + task.creditedHours,
-      0
-    )
-
-    return res.status(200).json({
-      totalHours: Number(totalHours.toFixed(2)),
-      completedTasks: tasks.length,
-      tasks
-    })
-
-  } catch (error) {
-    next(error)
+    res.json({ task })
+  } catch (err) {
+    next(err)
   }
 }
