@@ -10,7 +10,7 @@ function validList(value) {
 // Get all categories for admin
 export async function getCategories(req, res, next) {
     try {
-        const categories = await Category.find();
+        const categories = await Category.find({ isDeleted:{$ne:true}});
 
         res.status(200).json(categories);
 
@@ -184,7 +184,7 @@ export async function deleteCategory(req, res, next) {
 
         const category = await Category.findByIdAndUpdate(
             id,
-            { $set: { isActive: false } },
+            { $set: { isActive: false, isDeleted: true } },
             { new: true }
         );
 
