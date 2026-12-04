@@ -3,7 +3,8 @@ import { Router } from "express";
 import {
     getVolunteers,
     getVolunteerById,
-    updateVerification
+    updateVerification,
+    getVolunteerDocument
 } from "../controllers/adminVolunteerController.js";
 
 import {
@@ -20,5 +21,7 @@ router.get("/", getVolunteers);
 router.get("/:id", getVolunteerById);
 
 router.patch("/:id/verification", updateVerification);
+
+router.get("/:id/document", getVolunteerDocument);
 
 export default router;

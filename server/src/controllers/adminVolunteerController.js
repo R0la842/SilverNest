@@ -1,7 +1,9 @@
 import User, {
     VOLUNTEER_APPROVAL_STATUSES
 } from "../models/User.js";
-
+import path from "path";
+import fs from "fs";
+import {VERIFICATION_DIR} from "../middleware/upload.js";
 // Format volunteer information
 function volunteerData(user) {
     return {
@@ -158,3 +160,71 @@ export async function updateVerification(req, res, next) {
         next(error);
     }
 }
+// Get private volunteer verification document
+export async function getVolunteerDocument(req, res, next) {
+    try {
+        const { id } = req.params;
+
+        if (!/^[a-fA-F0-9]{24}$/.test(id)) {
+            return res.status(400).json({
+                message: "Invalid volunteer ID",
+                errors: []
+            });
+        }
+
+        const volunteer = await User.findOne({
+            _id: id,
+            role: "volunteer"
+        }).select("+verificationDocument");
+
+        if (!volunteer) {
+            return res.status(404).json({
+                message: "Volunteer not found",
+                errors: []
+            });
+        }
+
+        const document = volunteer.verificationDocument;
+
+        if (!document?.storageKey) {
+            return res.status(404).json({
+                message: "Verification document not found",
+                errors: []
+            });
+        }
+
+        if (!/^[a-f0-9]{32}\.(pdf|jpg|png)$/.test(document.storageKey)) {
+            return res.status(400).json({
+                message: "Invalid document reference",
+                errors: []
+            });
+        }
+
+        const filePath = path.join(
+            VERIFICATION_DIR,
+            document.storageKey
+        );
+
+        if (!fs.existsSync(filePath)) {
+            return res.status(404).json({
+                message: "Document file not found",
+                errors: []
+            });
+        }
+
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+
+        res.download(
+            filePath,
+            document.originalName,
+            (error) => {
+                if (error) next(error);
+            }
+        );
+
+    } catch (error) {
+        next(error);
+    }
+}
+
