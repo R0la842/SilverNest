@@ -333,7 +333,7 @@ function Login() {
 
     </div>
   );
-}s
+}
 
 function Signup() {
   const [role, setRole] = useState('Senior');
