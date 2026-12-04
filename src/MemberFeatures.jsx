@@ -1,13 +1,9 @@
-import { useEffect, useState } from 'react'
+    import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import './MemberFeatures.css'
 import { apiFetch, clearSession } from './lib/api.js'
 
 
-const starterRequests = [
-  { id: 'r-1', title: 'Grocery pickup', category: 'Errands', date: '2026-10-14', time: '10:00', details: 'Oakwood', status: 'Volunteer assigned', volunteer: 'Maya A.' },
-  { id: 'r-2', title: 'Friendly visit', category: 'Companionship', date: '2026-11-18', time: '15:30', details: 'A friendly chat and tea at home.', status: 'Waiting for volunteer', volunteer: '' },
-]
 const starterVolunteers = [
   { id: 'v-1', name: 'Jamie Chen', task: 'Grocery pickup', date: 'Oct 14', status: 'Pending' },
   { id: 'v-2', name: 'Omar Hassan', task: 'Friendly visit', date: 'Nov 18', status: 'Pending' },
@@ -51,22 +47,282 @@ function useServerProfile() {
 }
 
 function RequestForm({ initial, onSave, onClose }) {
-  const [form, setForm] = useState(initial ?? { title: '', category: 'Errands', date: '', time: '', details: '' })
-  const update = (event) => setForm({ ...form, [event.target.name]: event.target.value })
-  return <div className="sn-overlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <section className="sn-modal" role="dialog" aria-modal="true" aria-labelledby="request-title">
-      <button className="sn-close" onClick={onClose} aria-label="Close">×</button>
-      <p className="sn-eyebrow">ASSISTANCE REQUEST</p><h2 id="request-title">{initial ? 'Edit your request' : 'What can we help with?'}</h2>
-      <p className="sn-muted">Tell us a little about the help you need.</p>
-      <form className="sn-form" onSubmit={(event) => { event.preventDefault(); onSave(form) }}>
-        <label>Request title<input name="title" value={form.title} onChange={update} placeholder="e.g. Pick up a prescription" required maxLength="70" /></label>
-        <label>Type of help<select name="category" value={form.category} onChange={update}><option>Errands</option><option>Companionship</option><option>Light household help</option><option>Transportation</option><option>Other</option></select></label>
-        <div className="sn-form-row"><label>Date<input type="date" name="date" value={form.date} min={new Date().toISOString().slice(0, 10)} onChange={update} required /></label><label>Time<input type="time" name="time" value={form.time} onChange={update} required /></label></div>
-        <label>Details<textarea name="details" value={form.details} onChange={update} placeholder="Add any details the volunteer should know" rows="3" maxLength="300" /></label>
-        <div className="sn-modal-actions"><button type="button" className="sn-button sn-button-light" onClick={onClose}>Cancel</button><button className="sn-button sn-button-primary">{initial ? 'Save changes' : 'Send request'}</button></div>
-      </form>
-    </section>
-  </div>
+  const [categories, setCategories] = useState([])
+  const [error, setError] = useState('')
+  const [form, setForm] = useState(() => ({
+    title: initial?.title || '',
+    category: initial?.categoryId || initial?.category || '',
+    date: initial?.date || '',
+    time: initial?.time || '',
+    endTime: initial?.endTime || '',
+    generalArea: initial?.generalArea || '',
+    location: initial?.location || '',
+    details: initial?.details || '',
+    recurrence: initial?.recurrence || 'none'
+  }))
+
+  useEffect(() => {
+    let cancelled = false
+
+    apiFetch('/services')
+      .then((result) => {
+        if (cancelled) return
+
+        const availableCategories = Array.isArray(result) ? result : []
+        setCategories(availableCategories)
+
+        setForm((current) => {
+          const match = availableCategories.find(
+            (category) =>
+              category._id === current.category ||
+              category.name === current.category
+          )
+
+          return {
+            ...current,
+            category:
+              match?._id || current.category || availableCategories[0]?._id || ''
+          }
+        })
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const update = (event) => {
+    setForm({ ...form, [event.target.name]: event.target.value })
+  }
+
+  const submit = (event) => {
+    event.preventDefault()
+    setError('')
+    onSave(form)
+  }
+
+  return (
+    <div
+      className="sn-overlay"
+      role="presentation"
+      onMouseDown={(event) =>
+        event.target === event.currentTarget && onClose()
+      }
+    >
+      <section
+        className="sn-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="request-title"
+      >
+        <button className="sn-close" onClick={onClose} aria-label="Close">
+          ×
+        </button>
+
+        <p className="sn-eyebrow">ASSISTANCE REQUEST</p>
+        <h2 id="request-title">
+          {initial ? 'Edit your request' : 'What can we help with?'}
+        </h2>
+        <p className="sn-muted">Tell us a little about the help you need.</p>
+
+        <form className="sn-form" onSubmit={submit}>
+          <label>
+            Request title
+            <input
+              name="title"
+              value={form.title}
+              onChange={update}
+              placeholder="e.g. Pick up a prescription"
+              required
+              maxLength="70"
+            />
+          </label>
+
+          <label>
+            Type of help
+            <select
+              name="category"
+              value={form.category}
+              onChange={update}
+              required
+            >
+              <option value="">Select a category</option>
+              {categories.map((category) => (
+                <option key={category._id} value={category._id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            General area
+            <input
+              name="generalArea"
+              value={form.generalArea}
+              onChange={update}
+              placeholder="Neighborhood or area"
+              required
+              maxLength="120"
+            />
+          </label>
+
+          <label>
+            Private task address
+            <input
+              name="location"
+              value={form.location}
+              onChange={update}
+              placeholder="Full address"
+              required
+              maxLength="250"
+            />
+          </label>
+
+          <div className="sn-form-row">
+            <label>
+              Date
+              <input
+                type="date"
+                name="date"
+                value={form.date}
+                min={new Date().toISOString().slice(0, 10)}
+                onChange={update}
+                required
+              />
+            </label>
+
+            <label>
+              Start time
+              <input
+                type="time"
+                name="time"
+                value={form.time}
+                onChange={update}
+                required
+              />
+            </label>
+
+            <label>
+              End time
+              <input
+                type="time"
+                name="endTime"
+                value={form.endTime}
+                onChange={update}
+                required
+              />
+            </label>
+          </div>
+
+          <label>
+            Recurrence
+            <select
+              name="recurrence"
+              value={form.recurrence}
+              onChange={update}
+            >
+              <option value="none">One time</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </label>
+
+          <label>
+            Details
+            <textarea
+              name="details"
+              value={form.details}
+              onChange={update}
+              placeholder="Add any details the volunteer should know"
+              rows="3"
+              maxLength="300"
+            />
+          </label>
+
+          {error && <p role="alert">{error}</p>}
+
+          <div className="sn-modal-actions">
+            <button
+              type="button"
+              className="sn-button sn-button-light"
+              onClick={onClose}
+            >
+              Cancel
+            </button>
+            <button className="sn-button sn-button-primary">
+              {initial ? 'Save changes' : 'Send request'}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  )
+}
+
+function taskToRequest(task) {
+  const start = new Date(task.startTime)
+  const end = new Date(task.endTime)
+  const [title, ...detailParts] = (task.description || '').split('\n\n')
+  const category = task.category
+  const pad = (value) => String(value).padStart(2, '0')
+  const dateText = (value) => {
+    const adjusted = new Date(value.getTime() - value.getTimezoneOffset() * 60000)
+    return adjusted.toISOString().slice(0, 10)
+  }
+  const labels = {
+    Open: 'Waiting for volunteer',
+    'Volunteer Requested': 'Volunteer request pending',
+    Assigned: 'Volunteer assigned',
+    'In Progress': 'In progress',
+    'Awaiting Review': 'Awaiting review',
+    Completed: 'Completed',
+    Cancelled: 'Cancelled'
+  }
+  return {
+    id: task._id,
+    title: title || 'Help request',
+    details: detailParts.join('\n\n'),
+    category: category?.name || 'Other',
+    categoryId: category?._id || category || '',
+    date: Number.isNaN(start.getTime()) ? '' : dateText(start),
+    time: Number.isNaN(start.getTime()) ? '' : `${pad(start.getHours())}:${pad(start.getMinutes())}`,
+    endTime: Number.isNaN(end.getTime()) ? '' : `${pad(end.getHours())}:${pad(end.getMinutes())}`,
+    generalArea: task.generalArea || '',
+    location: task.location || '',
+    recurrence: task.recurrence || 'none',
+    status: labels[task.status] || task.status || 'Open',
+    serverStatus: task.status,
+    volunteer: task.assignedVolunteer?.fullName || task.requestedVolunteer?.fullName || ''
+  }
+}
+
+function taskPayloadFromForm(form, seniorId) {
+  const startTime = new Date(`${form.date}T${form.time}`)
+  const endTime = new Date(`${form.date}T${form.endTime}`)
+  if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime()) || endTime <= startTime) {
+    throw new Error('End time must be after start time.')
+  }
+  return {
+    category: form.category,
+    description: [form.title.trim(), form.details.trim()].filter(Boolean).join('\n\n'),
+    generalArea: form.generalArea.trim(),
+    location: form.location.trim(),
+    startTime: startTime.toISOString(),
+    endTime: endTime.toISOString(),
+    recurrence: form.recurrence,
+    ...(seniorId ? { senior: seniorId } : {})
+  }
+}
+
+async function loadMyRequests() {
+  const result = await apiFetch('/tasks/mine')
+  const tasks = Array.isArray(result) ? result : result.tasks
+  return Array.isArray(tasks) ? tasks.map(taskToRequest) : []
 }
 
 function Notifications({ items, onClose, onClear }) {
@@ -185,15 +441,41 @@ function SeniorDashboard({ requests, setRequests, wellness, setWellness, notific
   const checkedToday = wellness.date === today
   const active = requests.filter((request) => request.status !== 'Cancelled')
   const pending = active.filter((request) => !request.status.toLowerCase().includes('assigned'))
-  const saveRequest = (form) => {
-    if (editing) setRequests(requests.map((request) => request.id === editing.id ? { ...request, ...form } : request))
-    else setRequests([{ ...form, id: `r-${Date.now()}`, status: 'Waiting for volunteer', volunteer: '' }, ...requests])
-    setNotifications([makeNotification(editing ? `Your request “${form.title}” was updated.` : `Your request “${form.title}” was sent.`), ...notifications])
-    setShowForm(false); setEditing(null)
+  const saveRequest = async (form) => {
+    try {
+      const payload = taskPayloadFromForm(form)
+      if (editing) {
+        await apiFetch(`/tasks/${editing.id}`, { method: 'PATCH', body: payload })
+      } else {
+        await apiFetch('/tasks', { method: 'POST', body: payload })
+      }
+      setRequests(await loadMyRequests())
+      setNotifications([makeNotification(editing ? `Your request “${form.title}” was updated.` : `Your request “${form.title}” was sent.`), ...notifications])
+      setShowForm(false)
+      setEditing(null)
+    } catch (err) {
+      window.alert(err.message || 'Could not save the request.')
+    }
   }
-  const cancelRequest = (id) => {
+  const editRequest = async (request) => {
+    try {
+      const result = await apiFetch(`/tasks/${request.id}`)
+      const task = result.task || result
+      setEditing(taskToRequest(task))
+      setShowForm(true)
+    } catch (err) {
+      window.alert(err.message || 'Could not load this request.')
+    }
+  }
+  const cancelRequest = async (id) => {
     const request = requests.find((item) => item.id === id)
-    if (window.confirm(`Cancel “${request?.title}”?`)) setRequests(requests.map((item) => item.id === id ? { ...item, status: 'Cancelled' } : item))
+    if (!window.confirm(`Cancel “${request?.title}”?`)) return
+    try {
+      await apiFetch(`/tasks/${id}/cancel`, { method: 'PATCH', body: {} })
+      setRequests(await loadMyRequests())
+    } catch (err) {
+      window.alert(err.message || 'Could not cancel the request.')
+    }
   }
   const completeCheckIn = (event) => {
     event.preventDefault()
@@ -204,7 +486,7 @@ function SeniorDashboard({ requests, setRequests, wellness, setWellness, notific
   }
   const navItems = [['Dashboard', '⌂'], ['My Requests', '▤'], ['Messages', '▱'], ['Notifications', '♧'], ['Profile', '◉'], ['Settings', '⚙']]
   const visibleRequests = requests.filter((request) => `${request.title} ${request.category} ${request.details}`.toLowerCase().includes(search.toLowerCase()))
-  const requestList = <div className="sn-request-list">{visibleRequests.length ? visibleRequests.map((request) => <RequestCard key={request.id} request={request} onEdit={(item) => { setEditing(item); setShowForm(true) }} onCancel={cancelRequest} />) : <p className="sn-empty-note">No matching requests.</p>}</div>
+  const requestList = <div className="sn-request-list">{visibleRequests.length ? visibleRequests.map((request) => <RequestCard key={request.id} request={request} onEdit={editRequest} onCancel={cancelRequest} />) : <p className="sn-empty-note">No matching requests.</p>}</div>
 
   return <div className="senior-shell">
     <aside className="senior-sidebar"><Link className="senior-logo" to="/">SilverNest</Link><p className="senior-workspace">Senior workspace</p><nav className="senior-nav" aria-label="Senior workspace navigation">{navItems.map(([label, icon]) => <button key={label} onClick={() => { if (label === 'Notifications') onNotifications(); else { setSection(label); if (label === 'Settings' || label === 'Profile') setSettingsTab('Personal Information') } }} className={section === label ? 'selected' : ''}><span>{icon}</span>{label}</button>)}</nav><Link className="senior-logout" to="/" onClick={clearSession}>⇥ &nbsp; Log Out</Link></aside>
@@ -296,7 +578,14 @@ function CaregiverDashboard({ requests, setRequests, volunteers, setVolunteers, 
 }
 export default function MemberFeatures() {
   const caregiver = useLocation().pathname === '/caregiver'
-  const [requests, setRequests] = useStoredState('silvernest.requests', starterRequests)
+  const [requests, setRequests] = useState([])
+  useEffect(() => {
+    let cancelled = false
+    loadMyRequests()
+      .then((items) => { if (!cancelled) setRequests(items) })
+      .catch((err) => { if (!cancelled) console.error('Could not load tasks:', err.message) })
+    return () => { cancelled = true }
+  }, [])
   const [messages, setMessages] = useStoredState('silvernest.messages', [])
   const [wellness, setWellness] = useStoredState('silvernest.wellness', {})
   const [volunteers, setVolunteers] = useStoredState('silvernest.volunteers.member2', starterVolunteers)
