@@ -5,7 +5,7 @@ import userRoutes from './userRoutes.js'
 import settingRoutes from './settingRoutes.js'
 import categoryRoutes from './categoryRoutes.js'
 import adminUserRoutes from './adminUserRoutes.js'
-
+import taskRoutes from './taskRoutes.js'
 
 const router = Router()
 
@@ -19,4 +19,6 @@ router.use('/users', userRoutes)
 router.use('/admin/settings', settingRoutes)
 router.use('/admin/categories', categoryRoutes)
 router.use('/admin/users', adminUserRoutes)
+router.use('/tasks', taskRoutes)
+
 export default router
