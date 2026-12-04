@@ -1,7 +1,8 @@
 import { Router } from 'express'
 import {
   createTask,
-  getMyTasks
+  getMyTasks,
+  getTaskById
 } from '../controllers/taskController.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 
@@ -12,6 +13,13 @@ router.get(
   authenticate,
   requireRole('senior', 'caregiver'),
   getMyTasks
+)
+
+router.get(
+  '/:id',
+  authenticate,
+  requireRole('senior', 'caregiver'),
+  getTaskById
 )
 
 router.post(

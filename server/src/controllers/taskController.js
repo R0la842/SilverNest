@@ -30,6 +30,51 @@ export async function getMyTasks(req, res, next) {
   }
 }
 
+export async function getTaskById(req, res, next) {
+  try {
+    if (!isObjectId(req.params.id)) {
+      return res.status(400).json({
+        message: 'Invalid task ID',
+        errors: []
+      })
+    }
+
+    const task = await Task.findById(req.params.id)
+      .select('+location')
+      .populate('category', 'name slug')
+
+    if (!task) {
+      return res.status(404).json({
+        message: 'Task not found',
+        errors: []
+      })
+    }
+
+    const isSenior = task.senior.equals(req.user._id)
+
+    if (isSenior) {
+      return res.status(200).json(task)
+    }
+
+    const activeLink = await CaregiverLink.exists({
+      senior: task.senior,
+      caregiver: req.user._id,
+      status: 'active'
+    })
+
+    if (!activeLink) {
+      return res.status(403).json({
+        message: 'You do not have access to this task',
+        errors: []
+      })
+    }
+
+    return res.status(200).json(task)
+  } catch (error) {
+    next(error)
+  }
+}
+
 export async function createTask(req, res, next) {
   try {
     const body = req.body
