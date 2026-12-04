@@ -262,7 +262,7 @@ PATCH /api/users/me/email
 - Real activation emails need a Resend API key and a verified sender domain. Without them, links are printed in the API terminal.
 - Email change is available through the API only. The profile screen keeps the email read-only, and the confirm step was not fully tested end to end.
 - The Notifications, Accessibility and Availability settings tabs are saved in the browser only.
-- Uploaded verification documents are stored on the machine that receives them.
+- Verification documents are stored in MongoDB (a separate collection), so every server using the shared database can read them. Only admins can retrieve them, and there is no public link.
 
 
 ## Project Status
