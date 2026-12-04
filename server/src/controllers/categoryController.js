@@ -1,12 +1,5 @@
 import Category from "../models/Category.js";
 
-const supportedCategories = [
-    "grocery-pickup",
-    "pharmacy-pickup",
-    "light-chores",
-    "accompanied-walks"
-];
-
 function validList(value) {
     return Array.isArray(value) &&
         value.every(item =>
@@ -34,7 +27,7 @@ export async function addCategory(req, res, next) {
             description,
             included = [],
             notIncluded = []
-        } = req.body;
+        } = req.body ?? {};
 
         if (
             typeof name !== "string" || !name.trim() ||
@@ -50,13 +43,6 @@ export async function addCategory(req, res, next) {
 
         const slug = name.trim().toLowerCase()
             .replace(/\s+/g, "-");
-
-        if (!supportedCategories.includes(slug)) {
-            return res.status(400).json({
-                message: "Unsupported category",
-                errors: []
-            });
-        }
 
         const existing = await Category.findOne({ slug });
 
@@ -150,17 +136,8 @@ export async function updateCategory(req, res, next) {
         }
 
         if (updates.name) {
-            const slug = updates.name.toLowerCase()
+            updates.slug = updates.name.toLowerCase()
                 .replace(/\s+/g, "-");
-
-            if (!supportedCategories.includes(slug)) {
-                return res.status(400).json({
-                    message: "Unsupported category",
-                    errors: []
-                });
-            }
-
-            updates.slug = slug;
         }
 
         const category = await Category.findByIdAndUpdate(
