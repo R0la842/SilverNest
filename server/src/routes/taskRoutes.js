@@ -1,8 +1,12 @@
 import { Router } from 'express'
 import {
+  approveVolunteerRequest,
+  cancelTask,
   createTask,
+  declineVolunteerRequest,
   getMyTasks,
-  getTaskById
+  getTaskById,
+  updateTask
 } from '../controllers/taskController.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 
@@ -15,18 +19,46 @@ router.get(
   getMyTasks
 )
 
-router.get(
-  '/:id',
-  authenticate,
-  requireRole('senior', 'caregiver'),
-  getTaskById
-)
-
 router.post(
   '/',
   authenticate,
   requireRole('senior', 'caregiver'),
   createTask
+)
+
+router.patch(
+  '/:id/approve-volunteer',
+  authenticate,
+  requireRole('senior', 'caregiver'),
+  approveVolunteerRequest
+)
+
+router.patch(
+  '/:id/decline-volunteer',
+  authenticate,
+  requireRole('senior', 'caregiver'),
+  declineVolunteerRequest
+)
+
+router.patch(
+  '/:id/cancel',
+  authenticate,
+  requireRole('senior', 'caregiver'),
+  cancelTask
+)
+
+router.patch(
+  '/:id',
+  authenticate,
+  requireRole('senior', 'caregiver'),
+  updateTask
+)
+
+router.get(
+  '/:id',
+  authenticate,
+  requireRole('senior', 'caregiver'),
+  getTaskById
 )
 
 export default router
