@@ -29,7 +29,7 @@ const NOTIFICATIONS = [
   {
     key: "weeklyEmailSummary",
     label: "Weekly email summary",
-    hint: "Get a Monday report of neighborhood activity."
+    hint: "Receive a weekly email summary of platform activity."
   }
 ];
 
