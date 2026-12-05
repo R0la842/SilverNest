@@ -1,17 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import '../MemberFeatures.css';
 import './Volunteer.css';
-import {
-  TASK_STATUS,
-  volunteer,
-  serviceCategories,
-  initialTasks,
-  initialFeedback,
-} from './volunteerData';
+import { TASK_STATUS, volunteer } from './volunteerData';
 import FindTasks from './FindTasks';
 import MyTasks from './MyTasks';
 import ServiceHours from './ServiceHours';
+import { apiFetch, clearSession, getUser } from '../lib/api.js';
 
 const defaultSafetyAlerts = [
   {
@@ -32,48 +27,107 @@ const defaultSafetyAlerts = [
   },
 ];
 
-const defaultNotifications = [
-  {
-    id: 'NOTIF-01',
-    type: 'assignment',
-    taskId: 'TASK-006',
-    targetTab: 'mytasks',
-    message: 'Assigned task: "Help with light kitchen chores" for Mariam Saleh.',
-    time: '2 hours ago',
-    read: false,
-  },
-  {
-    id: 'NOTIF-02',
-    type: 'available',
-    taskId: 'TASK-001',
-    targetTab: 'find',
-    message: 'New request in Al Doha: "Pick up weekly groceries" (1.2 km away).',
-    time: '4 hours ago',
-    read: false,
-  },
-];
+const SERVER_TO_UI_STATUS = {
+  Open: TASK_STATUS.AVAILABLE,
+  'Volunteer Requested': TASK_STATUS.REQUESTED,
+  Assigned: TASK_STATUS.ASSIGNED,
+  'In Progress': TASK_STATUS.IN_PROGRESS,
+  'Awaiting Review': TASK_STATUS.AWAITING_REVIEW,
+  Completed: TASK_STATUS.COMPLETED,
+};
+
+function mapServerTask(task, currentUserId) {
+  const start = new Date(task.startTime);
+  const end = new Date(task.endTime);
+  const [title, ...detailParts] = (task.description || '').split('\n\n');
+  const pad = (v) => String(v).padStart(2, '0');
+
+  const validStart = !Number.isNaN(start.getTime());
+  const validEnd = !Number.isNaN(end.getTime());
+
+  const dateStr = validStart
+    ? new Date(start.getTime() - start.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 10)
+    : '';
+  const startStr = validStart
+    ? `${pad(start.getHours())}:${pad(start.getMinutes())}`
+    : '';
+  const endStr = validEnd
+    ? `${pad(end.getHours())}:${pad(end.getMinutes())}`
+    : '';
+
+  const diffHours =
+    validStart && validEnd
+      ? Math.max(0.5, Math.round(((end - start) / 3600000) * 10) / 10)
+      : 1;
+
+  const assignedId = task.assignedVolunteer?._id || task.assignedVolunteer || null;
+  const requestedId =
+    task.requestedVolunteer?._id || task.requestedVolunteer || null;
+
+  return {
+    id: task._id,
+    title: title || 'Assistance Request',
+    category: task.category?.name || 'General Help',
+    area: task.generalArea || 'Dhahran',
+    distanceKm: 1.5,
+    description: detailParts.join('\n\n') || title || '',
+    date: dateStr,
+    startTime: startStr,
+    endTime: endStr,
+    estimatedHours: diffHours,
+    approvedHours: task.creditedHours || 0,
+    notes: '',
+    status: SERVER_TO_UI_STATUS[task.status] || TASK_STATUS.AVAILABLE,
+    volunteerId: assignedId || requestedId || currentUserId || null,
+    seniorId: task.senior?._id || task.senior || null,
+    seniorName: task.senior?.fullName || 'SilverNest Senior',
+    address: task.location || null,
+    assignedAt: task.updatedAt || null,
+    startedAt: task.startedAt || null,
+    completedAt: task.completedAt || task.submittedAt || null,
+    reviewedAt: task.reviewedAt || null,
+    proofRequired: false,
+    proofFile: null,
+    completionNotes: task.completionNotes || '',
+  };
+}
 
 function VolunteerDashboard() {
+  const storedUser = getUser();
+
   const [activeTab, setActiveTab] = useState('overview');
   const [searchQuery, setSearchQuery] = useState('');
   const [showNotifPanel, setShowNotifPanel] = useState(false);
 
   const [volunteerProfile, setVolunteerProfile] = useState({
     ...volunteer,
-    phone: '050 123 4567',
-    emergencyContact: 'Sara Ahmed · 055 987 6543',
+    id: storedUser?._id || storedUser?.id || volunteer.id,
+    name: storedUser?.fullName || volunteer.name,
+    email: storedUser?.email || volunteer.email,
+    phone: storedUser?.phone || '',
+    city: storedUser?.generalArea || 'Dhahran',
+    neighborhood: storedUser?.generalArea || 'Dhahran',
+    emergencyContact: storedUser?.emergencyContact || '',
+    approvalStatus:
+      storedUser?.volunteerApprovalStatus === 'approved'
+        ? 'Approved'
+        : storedUser?.volunteerApprovalStatus || 'Approved',
   });
+
   const [isEditingProfile, setIsEditingProfile] = useState(false);
-const [profileBackup, setProfileBackup] = useState(null);
-  // Shared tasks & feedback state
-  const [tasks, setTasks] = useState(initialTasks);
-  const [feedback] = useState(initialFeedback);
+  const [profileBackup, setProfileBackup] = useState(null);
 
-  // Safety alerts & notifications
+  const [availableList, setAvailableList] = useState([]);
+  const [myTasksList, setMyTasksList] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [feedback, setFeedback] = useState([]);
+  const [serverApprovedHours, setServerApprovedHours] = useState(null);
+
   const [safetyAlerts, setSafetyAlerts] = useState(defaultSafetyAlerts);
-  const [notifications, setNotifications] = useState(defaultNotifications);
+  const [notifications, setNotifications] = useState([]);
 
-  // Highlighted task when navigating from a notification
   const [highlightedTaskId, setHighlightedTaskId] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
 
@@ -82,165 +136,235 @@ const [profileBackup, setProfileBackup] = useState(null);
     setTimeout(() => setToastMessage(''), 4000);
   };
 
-  const isApproved = volunteerProfile.approvalStatus === 'Approved';
+  const loadWorkspaceData = useCallback(async () => {
+    try {
+      const meRes = await apiFetch('/users/me');
+      const u = meRes.user || meRes;
+      const uid = u._id || u.id;
 
-  // Derived task lists matching TASK_STATUS in volunteerData.js
-  const availableTasks = tasks.filter(
-    (t) => t.status === TASK_STATUS.AVAILABLE
-  );
-  const requestedTasks = tasks.filter(
+      setVolunteerProfile((prev) => ({
+        ...prev,
+        id: uid || prev.id,
+        name: u.fullName || prev.name,
+        email: u.email || prev.email,
+        phone: u.phone || '',
+        city: u.generalArea || prev.city,
+        neighborhood: u.generalArea || prev.neighborhood,
+        emergencyContact: u.emergencyContact || '',
+        approvalStatus:
+          u.volunteerApprovalStatus === 'approved'
+            ? 'Approved'
+            : u.volunteerApprovalStatus || prev.approvalStatus,
+      }));
+
+      const [availRes, mineRes, servicesRes, notifRes, hoursRes] =
+        await Promise.allSettled([
+          apiFetch('/tasks/available'),
+          apiFetch('/tasks/volunteer/mine'),
+          apiFetch('/services'),
+          apiFetch('/notifications'),
+          apiFetch('/volunteers/me/hours'),
+        ]);
+
+      if (availRes.status === 'fulfilled') {
+        const rawAvail = Array.isArray(availRes.value)
+          ? availRes.value
+          : availRes.value.tasks || [];
+        setAvailableList(rawAvail.map((t) => mapServerTask(t, null)));
+      }
+
+      if (mineRes.status === 'fulfilled') {
+        const rawMine = Array.isArray(mineRes.value)
+          ? mineRes.value
+          : mineRes.value.tasks || [];
+        setMyTasksList(rawMine.map((t) => mapServerTask(t, uid)));
+      }
+
+      if (servicesRes.status === 'fulfilled' && Array.isArray(servicesRes.value)) {
+        setCategories(servicesRes.value.map((c) => c.name).filter(Boolean));
+      }
+
+      if (notifRes.status === 'fulfilled') {
+        const rawNotifs = Array.isArray(notifRes.value)
+          ? notifRes.value
+          : notifRes.value.notifications || [];
+        setNotifications(
+          rawNotifs.map((n) => ({
+            id: n._id,
+            type: n.type || 'system',
+            taskId: n.relatedTask || null,
+            targetTab: 'mytasks',
+            message: n.message || n.title || 'New update',
+            time: n.createdAt
+              ? new Date(n.createdAt).toLocaleDateString('en-US', {
+                  month: 'short',
+                  day: 'numeric',
+                })
+              : 'Recently',
+            read: Boolean(n.isRead),
+          }))
+        );
+      }
+
+      if (hoursRes.status === 'fulfilled' && hoursRes.value) {
+        const h = hoursRes.value;
+        if (typeof h.totalHours === 'number') {
+          setServerApprovedHours(h.totalHours);
+        } else if (typeof h.approvedHours === 'number') {
+          setServerApprovedHours(h.approvedHours);
+        }
+      }
+
+      if (uid) {
+        try {
+          const revRes = await apiFetch(`/volunteers/${uid}/reviews`);
+          const rawRevs = Array.isArray(revRes)
+            ? revRes
+            : revRes.reviews || [];
+          setFeedback(
+            rawRevs.map((r) => ({
+              id: r._id,
+              taskId: r.task?._id || r.task,
+              volunteerId: uid,
+              reviewerName: r.reviewer?.fullName || 'Senior',
+              reviewerRole: 'Senior',
+              rating: r.rating || 5,
+              comment: r.comment || '',
+              createdAt: r.createdAt,
+            }))
+          );
+        } catch {
+          // ignore if no reviews yet
+        }
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not load volunteer workspace data.');
+    }
+  }, []);
+
+  useEffect(() => {
+    loadWorkspaceData();
+  }, [loadWorkspaceData]);
+
+  const isApproved =
+    String(volunteerProfile.approvalStatus).toLowerCase() === 'approved';
+
+  const availableTasks = availableList;
+  const requestedTasks = myTasksList.filter(
     (t) => t.status === TASK_STATUS.REQUESTED
   );
-  const assignedTasks = tasks.filter(
+  const assignedTasks = myTasksList.filter(
     (t) => t.status === TASK_STATUS.ASSIGNED
   );
-  const inProgressTasks = tasks.filter(
+  const inProgressTasks = myTasksList.filter(
     (t) => t.status === TASK_STATUS.IN_PROGRESS
   );
-  const awaitingReviewTasks = tasks.filter(
+  const awaitingReviewTasks = myTasksList.filter(
     (t) => t.status === TASK_STATUS.AWAITING_REVIEW
   );
-  const completedTasks = tasks.filter(
+  const completedTasks = myTasksList.filter(
     (t) => t.status === TASK_STATUS.COMPLETED
   );
 
-  const myAllTasks = tasks.filter((t) => t.volunteerId === volunteerProfile.id);
+  const myAllTasks = myTasksList;
 
-  const totalApprovedHours = completedTasks.reduce(
+  const calculatedApprovedHours = completedTasks.reduce(
     (sum, t) => sum + (t.approvedHours || t.estimatedHours || 0),
     0
   );
+  const totalApprovedHours =
+    serverApprovedHours !== null ? serverApprovedHours : calculatedApprovedHours;
 
   const unreadNotifCount = notifications.filter((n) => !n.read).length;
 
-  // Claim an available task (with approval & schedule conflict check)
-  const handleClaimTask = (taskId) => {
+  // Claim an available task via backend API
+  const handleClaimTask = async (taskId) => {
     if (!isApproved) {
       showToast('Your volunteer profile must be approved before claiming tasks.');
       return;
     }
 
-    const targetTask = tasks.find((t) => t.id === taskId);
-    if (!targetTask) return;
+    const targetTask = availableTasks.find((t) => t.id === taskId);
 
-    const hasConflict = myAllTasks.some(
-      (t) =>
-        (t.status === TASK_STATUS.REQUESTED ||
-          t.status === TASK_STATUS.ASSIGNED ||
-          t.status === TASK_STATUS.IN_PROGRESS) &&
-        t.date === targetTask.date &&
-        t.startTime === targetTask.startTime
-    );
-
-    if (hasConflict) {
+    try {
+      await apiFetch(`/tasks/${taskId}/claim`, { method: 'POST', body: {} });
+      await loadWorkspaceData();
       showToast(
-        `Schedule conflict: You already have a task scheduled on ${targetTask.date} at ${targetTask.startTime}.`
+        `Task "${targetTask?.title || 'Request'}" claimed and added to My Tasks!`
       );
-      return;
-    }
-
-    const nowIso = new Date().toISOString();
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status: TASK_STATUS.ASSIGNED,
-              volunteerId: volunteerProfile.id,
-              seniorName: t.seniorName || 'Mariam Saleh',
-              assignedAt: nowIso,
-            }
-          : t
-      )
-    );
-
-    setNotifications((prev) => [
-      {
-        id: `NOTIF-${Date.now()}`,
-        type: 'assignment',
-        taskId: targetTask.id,
-        targetTab: 'mytasks',
-        message: `You claimed "${targetTask.title}" in ${targetTask.area}.`,
-        time: 'Just now',
-        read: false,
-      },
-      ...prev,
-    ]);
-    showToast(`Task "${targetTask.title}" claimed and added to My Tasks!`);
-  };
-
-  // Start an assigned task
-  const handleStartTask = (taskId) => {
-    const targetTask = tasks.find((t) => t.id === taskId);
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status: TASK_STATUS.IN_PROGRESS,
-              startedAt: new Date().toISOString(),
-            }
-          : t
-      )
-    );
-    if (targetTask) {
-      showToast(`Started "${targetTask.title}". Status updated to In Progress.`);
+    } catch (err) {
+      showToast(err.message || 'Could not claim this task.');
     }
   };
 
-  // Complete an in-progress task with notes and photo proof
-  const handleCompleteTask = (taskId, completionNotes, proofFileName) => {
-    const targetTask = tasks.find((t) => t.id === taskId);
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status: TASK_STATUS.AWAITING_REVIEW,
-              completionNotes,
-              proofFile: proofFileName,
-              completedAt: new Date().toISOString(),
-            }
-          : t
-      )
-    );
-
-    if (targetTask) {
-      setNotifications((prev) => [
-        {
-          id: `NOTIF-${Date.now()}`,
-          type: 'completion',
-          taskId: targetTask.id,
-          targetTab: 'hours',
-          message: `"${targetTask.title}" submitted for review. Service hours pending approval.`,
-          time: 'Just now',
-          read: false,
-        },
-        ...prev,
-      ]);
-      showToast(`"${targetTask.title}" submitted for review!`);
+  // Start an assigned task via backend API
+  const handleStartTask = async (taskId) => {
+    const targetTask = myAllTasks.find((t) => t.id === taskId);
+    try {
+      await apiFetch(`/tasks/${taskId}/start`, { method: 'POST', body: {} });
+      await loadWorkspaceData();
+      if (targetTask) {
+        showToast(`Started "${targetTask.title}". Status updated to In Progress.`);
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not start this task.');
     }
   };
 
-  // Acknowledge individual safety alert
+  // Complete an in-progress task via backend API
+  const handleCompleteTask = async (taskId, completionNotes, proofFile) => {
+    const targetTask = myAllTasks.find((t) => t.id === taskId);
+    try {
+      const formData = new FormData();
+      if (completionNotes) formData.append('completionNotes', completionNotes);
+      if (proofFile instanceof File) {
+        formData.append('proof', proofFile);
+      }
+
+      await apiFetch(`/tasks/${taskId}/complete`, {
+        method: 'POST',
+        body: formData,
+      });
+      await loadWorkspaceData();
+      if (targetTask) {
+        showToast(`"${targetTask.title}" submitted for review!`);
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not submit task completion.');
+    }
+  };
+
   const handleDismissAlert = (alertId) => {
     setSafetyAlerts((prev) =>
       prev.map((a) => (a.id === alertId ? { ...a, dismissed: true } : a))
     );
   };
 
-  // Navigate to task on notification click
-  const handleNotificationClick = (notif) => {
+  const handleNotificationClick = async (notif) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n))
     );
-    setActiveTab(notif.targetTab);
-    setHighlightedTaskId(notif.taskId);
+    if (notif.id && !String(notif.id).startsWith('NOTIF-')) {
+      apiFetch(`/notifications/${notif.id}/read`, { method: 'PATCH' }).catch(
+        () => {}
+      );
+    }
+    if (notif.targetTab) setActiveTab(notif.targetTab);
+    if (notif.taskId) {
+      setHighlightedTaskId(notif.taskId);
+      setTimeout(() => setHighlightedTaskId(null), 4000);
+    }
     setShowNotifPanel(false);
-    setTimeout(() => setHighlightedTaskId(null), 4000);
   };
 
   const handleMarkAllRead = () => {
+    notifications.forEach((n) => {
+      if (!n.read && n.id && !String(n.id).startsWith('NOTIF-')) {
+        apiFetch(`/notifications/${n.id}/read`, { method: 'PATCH' }).catch(
+          () => {}
+        );
+      }
+    });
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
@@ -248,22 +372,23 @@ const [profileBackup, setProfileBackup] = useState(null);
   const activeCount =
     requestedTasks.length + assignedTasks.length + inProgressTasks.length;
 
-const navItems = [
-  { id: 'overview', label: 'Dashboard', icon: '⌂' },
-  { id: 'find', label: `Find Tasks (${availableTasks.length})`, icon: '⌕' },
-  { id: 'mytasks', label: `My Tasks (${activeCount})`, icon: '▤' },
-  { id: 'hours', label: 'Service Hours', icon: '◷' },
-  { id: 'notifications', label: 'Notifications', icon: '♧' },
-  { id: 'profile', label: 'Profile', icon: '◯' },
-];
-const tabTitles = {
-  overview: 'Dashboard',
-  find: 'Find Tasks',
-  mytasks: 'My Tasks',
-  hours: 'Service Hours',
-  notifications: 'Notifications',
-  profile: 'Profile',
-};
+  const navItems = [
+    { id: 'overview', label: 'Dashboard', icon: '⌂' },
+    { id: 'find', label: `Find Tasks (${availableTasks.length})`, icon: '⌕' },
+    { id: 'mytasks', label: `My Tasks (${activeCount})`, icon: '▤' },
+    { id: 'hours', label: 'Service Hours', icon: '◷' },
+    { id: 'notifications', label: 'Notifications', icon: '♧' },
+    { id: 'profile', label: 'Profile', icon: '◯' },
+  ];
+
+  const tabTitles = {
+    overview: 'Dashboard',
+    find: 'Find Tasks',
+    mytasks: 'My Tasks',
+    hours: 'Service Hours',
+    notifications: 'Notifications',
+    profile: 'Profile',
+  };
 
   const handleQuickSearch = (e) => {
     const val = e.target.value;
@@ -273,10 +398,28 @@ const tabTitles = {
     }
   };
 
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/users/me', {
+        method: 'PATCH',
+        body: {
+          fullName: volunteerProfile.name,
+          phone: volunteerProfile.phone,
+          emergencyContact: volunteerProfile.emergencyContact,
+        },
+      });
+      setProfileBackup(null);
+      setIsEditingProfile(false);
+      showToast('Personal information updated.');
+    } catch (err) {
+      showToast(err.message || 'Could not update personal information.');
+    }
+  };
+
   return (
     <div className="sn-app">
       <div className="senior-shell volunteer-shell">
-        {/* Left Sidebar matching Senior/Caregiver workspace */}
         <aside className="senior-sidebar">
           <Link className="senior-logo" to="/">
             SilverNest
@@ -300,12 +443,11 @@ const tabTitles = {
             ))}
           </nav>
 
-          <Link className="senior-logout" to="/">
+          <Link className="senior-logout" to="/" onClick={clearSession}>
             ⇥ &nbsp; Log Out
           </Link>
         </aside>
 
-        {/* Main Workspace Area */}
         <div className="senior-work-area">
           <header className="senior-topbar">
             <label className="senior-search">
@@ -330,7 +472,7 @@ const tabTitles = {
                 {unreadNotifCount > 0 && <i />}
               </button>
               <span className="senior-avatar">
-                {volunteerProfile.name.charAt(0).toUpperCase()}
+                {(volunteerProfile.name || 'V').charAt(0).toUpperCase()}
               </span>
               <button
                 type="button"
@@ -342,7 +484,6 @@ const tabTitles = {
             </div>
           </header>
 
-          {/* Notification Dropdown Panel */}
           {showNotifPanel && (
             <div className="sn-notice-panel">
               <div className="sn-notice-head">
@@ -389,7 +530,6 @@ const tabTitles = {
           )}
 
           <main className="senior-main">
-            {/* Page Title Header */}
             <div className="senior-page-title">
               <div>
                 <h1>{tabTitles[activeTab]}</h1>
@@ -398,7 +538,7 @@ const tabTitles = {
                   {isApproved
                     ? '✓ Vetted & Approved Volunteer'
                     : 'Pending Admin Approval'}{' '}
-                  · {volunteerProfile.neighborhood}, {volunteerProfile.city}
+                  · {volunteerProfile.city}
                 </p>
               </div>
             </div>
@@ -409,15 +549,16 @@ const tabTitles = {
               </div>
             )}
 
-            {/* DASHBOARD OVERVIEW TAB */}
             {activeTab === 'overview' && (
               <>
                 <div className="senior-greeting">
-                  <h2>Good morning, {volunteerProfile.name.split(' ')[0]}!</h2>
+                  <h2>
+                    Good morning,{' '}
+                    {(volunteerProfile.name || 'Volunteer').split(' ')[0]}!
+                  </h2>
                   <p>Welcome to your SilverNest volunteer dashboard.</p>
                 </div>
 
-                {/* 3 Stat Cards matching Senior/Caregiver layout */}
                 <div className="senior-stat-grid">
                   <article>
                     <div>
@@ -454,7 +595,6 @@ const tabTitles = {
                   </article>
                 </div>
 
-                {/* Quick Action Buttons */}
                 <div className="senior-actions">
                   <button type="button" onClick={() => setActiveTab('find')}>
                     Browse Available Tasks
@@ -464,7 +604,6 @@ const tabTitles = {
                   </button>
                 </div>
 
-                {/* Safety Alerts (RU9) */}
                 {activeSafetyAlerts.map((alert) => (
                   <div
                     key={alert.id}
@@ -486,7 +625,6 @@ const tabTitles = {
                   </div>
                 ))}
 
-                {/* Lower Two-Column Boxes */}
                 <div className="senior-lower-grid">
                   <section className="senior-box">
                     <div className="senior-box-heading">
@@ -541,31 +679,34 @@ const tabTitles = {
                       </button>
                     </div>
 
-                    {notifications.slice(0, 3).map((notif) => (
-                      <div
-                        key={notif.id}
-                        className="senior-activity-row vol-notif-row"
-                        onClick={() => handleNotificationClick(notif)}
-                      >
-                        <div>
-                          <strong>{notif.message}</strong>
-                          <span>{notif.time}</span>
+                    {notifications.length > 0 ? (
+                      notifications.slice(0, 3).map((notif) => (
+                        <div
+                          key={notif.id}
+                          className="senior-activity-row vol-notif-row"
+                          onClick={() => handleNotificationClick(notif)}
+                        >
+                          <div>
+                            <strong>{notif.message}</strong>
+                            <span>{notif.time}</span>
+                          </div>
+                          <button type="button">View</button>
                         </div>
-                        <button type="button">View</button>
-                      </div>
-                    ))}
+                      ))
+                    ) : (
+                      <p className="sn-empty-note">No notifications yet.</p>
+                    )}
                   </section>
                 </div>
               </>
             )}
 
-            {/* FIND TASKS TAB */}
             {activeTab === 'find' && (
               <section className="senior-box">
                 <FindTasks
                   tasks={availableTasks}
                   availableTasks={availableTasks}
-                  categories={serviceCategories}
+                  categories={categories}
                   onClaimTask={handleClaimTask}
                   highlightedTaskId={highlightedTaskId}
                   isApproved={isApproved}
@@ -574,7 +715,6 @@ const tabTitles = {
               </section>
             )}
 
-            {/* MY TASKS TAB */}
             {activeTab === 'mytasks' && (
               <section className="senior-box">
                 <MyTasks
@@ -591,7 +731,6 @@ const tabTitles = {
               </section>
             )}
 
-            {/* SERVICE HOURS TAB */}
             {activeTab === 'hours' && (
               <section className="senior-box">
                 <ServiceHours
@@ -600,12 +739,10 @@ const tabTitles = {
                   feedback={feedback}
                   volunteer={volunteerProfile}
                   volunteerProfile={volunteerProfile}
-
                 />
               </section>
             )}
 
-            {/* NOTIFICATIONS TAB */}
             {activeTab === 'notifications' && (
               <section className="senior-box">
                 <div className="senior-box-heading">
@@ -635,137 +772,130 @@ const tabTitles = {
                 )}
               </section>
             )}
-        
 
-{/* PROFILE TAB */}
-{activeTab === 'profile' && (
-  <section className="senior-box senior-profile-view">
-    <div className="senior-profile-summary">
-      <span className="settings-avatar">
-        {volunteerProfile.name.charAt(0).toUpperCase()}
-      </span>
-      <div>
-        <h2>{volunteerProfile.name}</h2>
-        <span>
-          Volunteer account · {volunteerProfile.neighborhood}, {volunteerProfile.city}
-        </span>
-      </div>
-      <span className="settings-role">Volunteer</span>
-    </div>
+            {activeTab === 'profile' && (
+              <section className="senior-box senior-profile-view">
+                <div className="senior-profile-summary">
+                  <span className="settings-avatar">
+                    {(volunteerProfile.name || 'V').charAt(0).toUpperCase()}
+                  </span>
+                  <div>
+                    <h2>{volunteerProfile.name}</h2>
+                    <span>
+                      Volunteer account · {volunteerProfile.city}
+                    </span>
+                  </div>
+                  <span className="settings-role">Volunteer</span>
+                </div>
 
-    {!isEditingProfile ? (
-      <>
-        <h3>Contact information</h3>
-        <dl className="senior-profile-details">
-          <div>
-            <dt>Phone number</dt>
-            <dd>{volunteerProfile.phone}</dd>
-          </div>
-          <div>
-            <dt>Email address</dt>
-            <dd>{volunteerProfile.email}</dd>
-          </div>
-          <div>
-            <dt>Emergency contact</dt>
-            <dd>{volunteerProfile.emergencyContact}</dd>
-          </div>
-        </dl>
+                {!isEditingProfile ? (
+                  <>
+                    <h3>Contact information</h3>
+                    <dl className="senior-profile-details">
+                      <div>
+                        <dt>Phone number</dt>
+                        <dd>{volunteerProfile.phone || 'Not set'}</dd>
+                      </div>
+                      <div>
+                        <dt>Email address</dt>
+                        <dd>{volunteerProfile.email}</dd>
+                      </div>
+                      <div>
+                        <dt>Emergency contact</dt>
+                        <dd>{volunteerProfile.emergencyContact || 'Not set'}</dd>
+                      </div>
+                    </dl>
 
-        <div className="senior-profile-actions">
-          <button
-            type="button"
-            className="senior-profile-edit"
-            onClick={() => {
-  setProfileBackup({ ...volunteerProfile });
-  setIsEditingProfile(true);
-}}
-          >
-            Edit personal information
-          </button>
-        </div>
-      </>
-    ) : (
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          setProfileBackup(null);
-          setIsEditingProfile(false);
-          showToast('Personal information updated.');
-        }}
-      >
-        <h3>Edit personal information</h3>
-        <div className="settings-field-grid">
-          <label className="settings-field">
-            <strong>Full name</strong>
-            <input
-              type="text"
-              value={volunteerProfile.name}
-              onChange={(e) =>
-                setVolunteerProfile({ ...volunteerProfile, name: e.target.value })
-              }
-              required
-            />
-          </label>
-          <label className="settings-field">
-            <strong>Phone number</strong>
-            <input
-              type="tel"
-              value={volunteerProfile.phone}
-              onChange={(e) =>
-                setVolunteerProfile({ ...volunteerProfile, phone: e.target.value })
-              }
-              required
-            />
-          </label>
-          <label className="settings-field">
-            <strong>Email address</strong>
-            <input
-              type="email"
-              value={volunteerProfile.email}
-              onChange={(e) =>
-                setVolunteerProfile({ ...volunteerProfile, email: e.target.value })
-              }
-              required
-            />
-          </label>
-          <label className="settings-field">
-            <strong>Emergency contact</strong>
-            <input
-              type="text"
-              value={volunteerProfile.emergencyContact}
-              onChange={(e) =>
-                setVolunteerProfile({
-                  ...volunteerProfile,
-                  emergencyContact: e.target.value,
-                })
-              }
-              required
-            />
-          </label>
-        </div>
-        <div className="settings-actions">
-          <button type="submit" className="settings-save">
-            Save Changes
-          </button>
-          <button
-            type="button"
-            className="settings-cancel"
-            onClick={() => {
-  if (profileBackup) {
-    setVolunteerProfile(profileBackup);
-  }
-
-  setProfileBackup(null);
-  setIsEditingProfile(false);
-}}
-          >
-            Cancel
-          </button>
-        </div>
-      </form>
-    )}
-  </section>
-)}
+                    <div className="senior-profile-actions">
+                      <button
+                        type="button"
+                        className="senior-profile-edit"
+                        onClick={() => {
+                          setProfileBackup({ ...volunteerProfile });
+                          setIsEditingProfile(true);
+                        }}
+                      >
+                        Edit personal information
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <form onSubmit={handleSaveProfile}>
+                    <h3>Edit personal information</h3>
+                    <div className="settings-field-grid">
+                      <label className="settings-field">
+                        <strong>Full name</strong>
+                        <input
+                          type="text"
+                          value={volunteerProfile.name}
+                          onChange={(e) =>
+                            setVolunteerProfile({
+                              ...volunteerProfile,
+                              name: e.target.value,
+                            })
+                          }
+                          required
+                        />
+                      </label>
+                      <label className="settings-field">
+                        <strong>Phone number</strong>
+                        <input
+                          type="tel"
+                          value={volunteerProfile.phone}
+                          onChange={(e) =>
+                            setVolunteerProfile({
+                              ...volunteerProfile,
+                              phone: e.target.value,
+                            })
+                          }
+                          required
+                        />
+                      </label>
+                      <label className="settings-field">
+                        <strong>Email address</strong>
+                        <input
+                          type="email"
+                          value={volunteerProfile.email}
+                          readOnly
+                        />
+                      </label>
+                      <label className="settings-field">
+                        <strong>Emergency contact</strong>
+                        <input
+                          type="text"
+                          value={volunteerProfile.emergencyContact}
+                          onChange={(e) =>
+                            setVolunteerProfile({
+                              ...volunteerProfile,
+                              emergencyContact: e.target.value,
+                            })
+                          }
+                          required
+                        />
+                      </label>
+                    </div>
+                    <div className="settings-actions">
+                      <button type="submit" className="settings-save">
+                        Save Changes
+                      </button>
+                      <button
+                        type="button"
+                        className="settings-cancel"
+                        onClick={() => {
+                          if (profileBackup) {
+                            setVolunteerProfile(profileBackup);
+                          }
+                          setProfileBackup(null);
+                          setIsEditingProfile(false);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </section>
+            )}
           </main>
         </div>
       </div>
