@@ -1,9 +1,8 @@
 import User, {
     VOLUNTEER_APPROVAL_STATUSES
 } from "../models/User.js";
-import path from "path";
-import fs from "fs";
-import { VERIFICATION_DIR } from "../middleware/upload.js";
+import VerificationDocument from "../models/VerificationDocument.js";
+
 // Format volunteer information
 function volunteerData(user) {
     return {
@@ -130,6 +129,7 @@ export async function updateVerification(req, res, next) {
                 errors: []
             });
         }
+
         if (volunteerApprovalStatus === "approved") {
             const applicant = await User.findOne({
                 _id: id,
@@ -157,6 +157,7 @@ export async function updateVerification(req, res, next) {
                 });
             }
         }
+
         const volunteer = await User.findOneAndUpdate(
             {
                 _id: id,
@@ -186,7 +187,8 @@ export async function updateVerification(req, res, next) {
         next(error);
     }
 }
-// Get private volunteer verification document
+
+// Get private volunteer verification document (stored in MongoDB)
 export async function getVolunteerDocument(req, res, next) {
     try {
         const { id } = req.params;
@@ -219,38 +221,41 @@ export async function getVolunteerDocument(req, res, next) {
             });
         }
 
-        if (!/^[a-f0-9]{32}\.(pdf|jpg|png)$/.test(document.storageKey)) {
+        if (!/^[a-f0-9]{24}$/.test(document.storageKey)) {
             return res.status(400).json({
                 message: "Invalid document reference",
                 errors: []
             });
         }
 
-        const filePath = path.join(
-            VERIFICATION_DIR,
-            document.storageKey
-        );
+        const stored = await VerificationDocument
+            .findById(document.storageKey)
+            .select("+data");
 
-        if (!fs.existsSync(filePath)) {
+        if (!stored) {
             return res.status(404).json({
                 message: "Document file not found",
                 errors: []
             });
         }
 
+        const ext = {
+            "application/pdf": "pdf",
+            "image/jpeg": "jpg",
+            "image/png": "png"
+        }[stored.mimeType] || "bin";
+
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Content-Type-Options", "nosniff");
-
-        res.download(
-            filePath,
-            document.originalName,
-            (error) => {
-                if (error) next(error);
-            }
+        res.setHeader("Content-Type", stored.mimeType);
+        res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="verification.${ext}"`
         );
+
+        return res.send(stored.data);
 
     } catch (error) {
         next(error);
     }
 }
-
