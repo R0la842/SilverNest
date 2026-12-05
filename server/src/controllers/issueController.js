@@ -4,6 +4,8 @@ import Issue, {
 } from '../models/Issue.js'
 import Task from '../models/Task.js'
 import User from '../models/User.js'
+import CaregiverLink from '../models/CaregiverLink.js'
+
 
 const validId = id =>
   typeof id === 'string' && /^[a-fA-F0-9]{24}$/.test(id)
@@ -51,11 +53,39 @@ export async function createIssue(req, res, next) {
       })
     }
 
-    if (task && !await Task.exists({ _id: task })) {
-      return res.status(404).json({
-        message: 'Linked task not found',
-        errors: []
-      })
+    if (task) {
+      const linkedTask = await Task.findById(task)
+
+      if (!linkedTask) {
+        return res.status(404).json({
+          message: 'Linked task not found',
+          errors: []
+        })
+      }
+
+      const userId = String(req.user.id)
+
+      const isParticipant = [
+        linkedTask.senior,
+        linkedTask.creator,
+        linkedTask.assignedVolunteer,
+        linkedTask.requestedVolunteer
+      ].some(id => id && String(id) === userId)
+
+      const isLinkedCaregiver =
+        req.user.role === 'caregiver' &&
+        await CaregiverLink.exists({
+          senior: linkedTask.senior,
+          caregiver: userId,
+          status: 'active'
+        })
+
+      if (!isParticipant && !isLinkedCaregiver) {
+        return res.status(403).json({
+          message: 'You do not have access to this task',
+          errors: []
+        })
+      }
     }
 
     const created = await Issue.create({
@@ -218,4 +248,3 @@ export async function addIssueNote(req, res, next) {
     next(error)
   }
 }
-  
