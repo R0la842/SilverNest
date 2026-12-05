@@ -1,6 +1,6 @@
 import Category from '../models/Category.js'
 import CaregiverLink from '../models/CaregiverLink.js'
-import Task, { TASK_RECURRENCES } from '../models/Task.js'
+import Task, { TASK_RECURRENCES, TASK_STATUSES } from '../models/Task.js'
 import User from '../models/User.js'
 
 const isObjectId = value =>
@@ -20,6 +20,14 @@ async function canManageTask(task, user) {
   return Boolean(activeLink)
 }
 
+const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+function isValidDateOnly(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const parsed = new Date(`${value}T00:00:00.000Z`)
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
+
 export async function getMyTasks(req, res, next) {
   try {
     let seniorIds = [req.user._id]
@@ -33,7 +41,86 @@ export async function getMyTasks(req, res, next) {
       seniorIds = links.map(link => link.senior)
     }
 
-    const tasks = await Task.find({ senior: { $in: seniorIds } })
+    const { search, status, category, recurrence, startDate, endDate } = req.query
+    const filter = { senior: { $in: seniorIds } }
+
+    if (search !== undefined) {
+      if (typeof search !== 'string' || search.trim().length > 50) {
+        return res.status(400).json({ message: 'Invalid task search', errors: [] })
+      }
+
+      const escaped = escapeRegex(search.trim())
+      const matchingCategories = await Category.find({
+        $or: [
+          { name: { $regex: escaped, $options: 'i' } },
+          { slug: { $regex: escaped, $options: 'i' } }
+        ],
+        isActive: true,
+        isDeleted: { $ne: true }
+      }).select('_id')
+
+      filter.$or = [
+        { description: { $regex: escaped, $options: 'i' } },
+        { generalArea: { $regex: escaped, $options: 'i' } },
+        { category: { $in: matchingCategories.map(item => item._id) } }
+      ]
+    }
+
+    if (status !== undefined) {
+      if (!TASK_STATUSES.includes(status)) {
+        return res.status(400).json({ message: 'Invalid task status', errors: [] })
+      }
+      filter.status = status
+    }
+
+    if (category !== undefined) {
+      if (typeof category !== 'string' || !category.trim() || category.length > 100) {
+        return res.status(400).json({ message: 'Invalid task category', errors: [] })
+      }
+
+      const categoryFilter = isObjectId(category)
+        ? { _id: category, isActive: true, isDeleted: { $ne: true } }
+        : {
+            slug: category.trim().toLowerCase(),
+            isActive: true,
+            isDeleted: { $ne: true }
+          }
+      const matchingCategory = await Category.findOne(categoryFilter).select('_id')
+
+      if (!matchingCategory) {
+        return res.status(400).json({ message: 'Category is unavailable', errors: [] })
+      }
+      filter.category = matchingCategory._id
+    }
+
+    if (recurrence !== undefined) {
+      if (!TASK_RECURRENCES.includes(recurrence)) {
+        return res.status(400).json({ message: 'Invalid task recurrence', errors: [] })
+      }
+      filter.recurrence = recurrence
+    }
+
+    if (startDate !== undefined && !isValidDateOnly(startDate)) {
+      return res.status(400).json({ message: 'Invalid startDate; use YYYY-MM-DD', errors: [] })
+    }
+    if (endDate !== undefined && !isValidDateOnly(endDate)) {
+      return res.status(400).json({ message: 'Invalid endDate; use YYYY-MM-DD', errors: [] })
+    }
+    if (startDate && endDate && startDate > endDate) {
+      return res.status(400).json({ message: 'startDate must be on or before endDate', errors: [] })
+    }
+
+    if (startDate || endDate) {
+      filter.startTime = {}
+      if (startDate) filter.startTime.$gte = new Date(`${startDate}T00:00:00.000Z`)
+      if (endDate) {
+        const dayAfterEnd = new Date(`${endDate}T00:00:00.000Z`)
+        dayAfterEnd.setUTCDate(dayAfterEnd.getUTCDate() + 1)
+        filter.startTime.$lt = dayAfterEnd
+      }
+    }
+
+    const tasks = await Task.find(filter)
       .populate('category', 'name slug')
       .sort({ startTime: 1 })
 
