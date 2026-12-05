@@ -4,10 +4,6 @@ import './MemberFeatures.css'
 import { apiFetch, clearSession } from './lib/api.js'
 
 
-const starterRequests = [
-  { id: 'r-1', title: 'Grocery pickup', category: 'Errands', date: '2026-10-14', time: '10:00', details: 'Oakwood', status: 'Volunteer assigned', volunteer: 'Maya A.' },
-  { id: 'r-2', title: 'Friendly visit', category: 'Companionship', date: '2026-11-18', time: '15:30', details: 'A friendly chat and tea at home.', status: 'Waiting for volunteer', volunteer: '' },
-]
 const starterVolunteers = [
   { id: 'v-1', name: 'Jamie Chen', task: 'Grocery pickup', date: 'Oct 14', status: 'Pending' },
   { id: 'v-2', name: 'Omar Hassan', task: 'Friendly visit', date: 'Nov 18', status: 'Pending' },
@@ -50,23 +46,301 @@ function useServerProfile() {
   return [profile, setProfile]
 }
 
-function RequestForm({ initial, onSave, onClose }) {
-  const [form, setForm] = useState(initial ?? { title: '', category: 'Errands', date: '', time: '', details: '' })
-  const update = (event) => setForm({ ...form, [event.target.name]: event.target.value })
-  return <div className="sn-overlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <section className="sn-modal" role="dialog" aria-modal="true" aria-labelledby="request-title">
-      <button className="sn-close" onClick={onClose} aria-label="Close">×</button>
-      <p className="sn-eyebrow">ASSISTANCE REQUEST</p><h2 id="request-title">{initial ? 'Edit your request' : 'What can we help with?'}</h2>
-      <p className="sn-muted">Tell us a little about the help you need.</p>
-      <form className="sn-form" onSubmit={(event) => { event.preventDefault(); onSave(form) }}>
-        <label>Request title<input name="title" value={form.title} onChange={update} placeholder="e.g. Pick up a prescription" required maxLength="70" /></label>
-        <label>Type of help<select name="category" value={form.category} onChange={update}><option>Errands</option><option>Companionship</option><option>Light household help</option><option>Transportation</option><option>Other</option></select></label>
-        <div className="sn-form-row"><label>Date<input type="date" name="date" value={form.date} min={new Date().toISOString().slice(0, 10)} onChange={update} required /></label><label>Time<input type="time" name="time" value={form.time} onChange={update} required /></label></div>
-        <label>Details<textarea name="details" value={form.details} onChange={update} placeholder="Add any details the volunteer should know" rows="3" maxLength="300" /></label>
-        <div className="sn-modal-actions"><button type="button" className="sn-button sn-button-light" onClick={onClose}>Cancel</button><button className="sn-button sn-button-primary">{initial ? 'Save changes' : 'Send request'}</button></div>
-      </form>
-    </section>
-  </div>
+function RequestForm({ initial, onSave, onClose, linkedSeniors = [] }) {
+  const [categories, setCategories] = useState([])
+  const [error, setError] = useState('')
+  const [form, setForm] = useState(() => ({
+    title: initial?.title || '',
+    category: initial?.categoryId || initial?.category || '',
+    date: initial?.date || '',
+    time: initial?.time || '',
+    endTime: initial?.endTime || '',
+    generalArea: initial?.generalArea || '',
+    location: initial?.location || '',
+    details: initial?.details || '',
+    recurrence: initial?.recurrence || 'none',
+    seniorId: initial?.seniorId || linkedSeniors[0]?._id || ''
+  }))
+
+  useEffect(() => {
+    let cancelled = false
+
+    apiFetch('/services')
+      .then((result) => {
+        if (cancelled) return
+
+        const availableCategories = Array.isArray(result) ? result : []
+        setCategories(availableCategories)
+
+        setForm((current) => {
+          const match = availableCategories.find(
+            (category) =>
+              category._id === current.category ||
+              category.name === current.category
+          )
+
+          return {
+            ...current,
+            category:
+              match?._id || current.category || availableCategories[0]?._id || ''
+          }
+        })
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const update = (event) => {
+    setForm({ ...form, [event.target.name]: event.target.value })
+  }
+
+  const submit = (event) => {
+    event.preventDefault()
+    setError('')
+    onSave(form)
+  }
+
+  return (
+    <div
+      className="sn-overlay"
+      role="presentation"
+      onMouseDown={(event) =>
+        event.target === event.currentTarget && onClose()
+      }
+    >
+      <section
+        className="sn-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="request-title"
+      >
+        <button className="sn-close" onClick={onClose} aria-label="Close">
+          ×
+        </button>
+
+        <p className="sn-eyebrow">ASSISTANCE REQUEST</p>
+        <h2 id="request-title">
+          {initial ? 'Edit your request' : 'What can we help with?'}
+        </h2>
+        <p className="sn-muted">Tell us a little about the help you need.</p>
+
+        <form className="sn-form" onSubmit={submit}>
+          <label>
+            Request title
+            <input
+              name="title"
+              value={form.title}
+              onChange={update}
+              placeholder="e.g. Pick up a prescription"
+              required
+              maxLength="70"
+            />
+          </label>
+
+          {linkedSeniors.length > 1 && (
+            <label>
+              For senior
+              <select name="seniorId" value={form.seniorId} onChange={update} required>
+                {linkedSeniors.map((senior) => (
+                  <option key={senior._id} value={senior._id}>{senior.fullName}</option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <label>
+            Type of help
+            <select
+              name="category"
+              value={form.category}
+              onChange={update}
+              required
+            >
+              <option value="">Select a category</option>
+              {categories.map((category) => (
+                <option key={category._id} value={category._id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            General area
+            <input
+              name="generalArea"
+              value={form.generalArea}
+              onChange={update}
+              placeholder="Neighborhood or area"
+              required
+              maxLength="120"
+            />
+          </label>
+
+          <label>
+            Private task address
+            <input
+              name="location"
+              value={form.location}
+              onChange={update}
+              placeholder="Full address"
+              required
+              maxLength="250"
+            />
+          </label>
+
+          <div className="sn-form-row">
+            <label>
+              Date
+              <input
+                type="date"
+                name="date"
+                value={form.date}
+                min={new Date().toISOString().slice(0, 10)}
+                onChange={update}
+                required
+              />
+            </label>
+
+            <label>
+              Start time
+              <input
+                type="time"
+                name="time"
+                value={form.time}
+                onChange={update}
+                required
+              />
+            </label>
+
+            <label>
+              End time
+              <input
+                type="time"
+                name="endTime"
+                value={form.endTime}
+                onChange={update}
+                required
+              />
+            </label>
+          </div>
+
+          <label>
+            Recurrence
+            <select
+              name="recurrence"
+              value={form.recurrence}
+              onChange={update}
+            >
+              <option value="none">One time</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </label>
+
+          <label>
+            Details
+            <textarea
+              name="details"
+              value={form.details}
+              onChange={update}
+              placeholder="Add any details the volunteer should know"
+              rows="3"
+              maxLength="300"
+            />
+          </label>
+
+          {error && <p role="alert">{error}</p>}
+
+          <div className="sn-modal-actions">
+            <button
+              type="button"
+              className="sn-button sn-button-light"
+              onClick={onClose}
+            >
+              Cancel
+            </button>
+            <button className="sn-button sn-button-primary">
+              {initial ? 'Save changes' : 'Send request'}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  )
+}
+
+function taskToRequest(task) {
+  const start = new Date(task.startTime)
+  const end = new Date(task.endTime)
+  const [title, ...detailParts] = (task.description || '').split('\n\n')
+  const category = task.category
+  const pad = (value) => String(value).padStart(2, '0')
+  const dateText = (value) => {
+    const adjusted = new Date(value.getTime() - value.getTimezoneOffset() * 60000)
+    return adjusted.toISOString().slice(0, 10)
+  }
+  const labels = {
+    Open: 'Waiting for volunteer',
+    'Volunteer Requested': 'Volunteer request pending',
+    Assigned: 'Volunteer assigned',
+    'In Progress': 'In progress',
+    'Awaiting Review': 'Awaiting review',
+    Completed: 'Completed',
+    Cancelled: 'Cancelled'
+  }
+  return {
+    id: task._id,
+    title: title || 'Help request',
+    details: detailParts.join('\n\n'),
+    category: category?.name || 'Other',
+    categoryId: category?._id || category || '',
+    seniorId: task.senior?._id || task.senior || '',
+    date: Number.isNaN(start.getTime()) ? '' : dateText(start),
+    time: Number.isNaN(start.getTime()) ? '' : `${pad(start.getHours())}:${pad(start.getMinutes())}`,
+    endTime: Number.isNaN(end.getTime()) ? '' : `${pad(end.getHours())}:${pad(end.getMinutes())}`,
+    generalArea: task.generalArea || '',
+    location: task.location || '',
+    recurrence: task.recurrence || 'none',
+    status: labels[task.status] || task.status || 'Open',
+    serverStatus: task.status,
+    volunteer: task.assignedVolunteer?.fullName || task.requestedVolunteer?.fullName || ''
+  }
+}
+
+function taskPayloadFromForm(form, seniorId) {
+  const startTime = new Date(`${form.date}T${form.time}`)
+  const endTime = new Date(`${form.date}T${form.endTime}`)
+  if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime()) || endTime <= startTime) {
+    throw new Error('End time must be after start time.')
+  }
+  return {
+    category: form.category,
+    description: [form.title.trim(), form.details.trim()].filter(Boolean).join('\n\n'),
+    generalArea: form.generalArea.trim(),
+    location: form.location.trim(),
+    startTime: startTime.toISOString(),
+    endTime: endTime.toISOString(),
+    recurrence: form.recurrence,
+    ...(seniorId ? { senior: seniorId } : {})
+  }
+}
+
+async function loadMyRequests() {
+  const result = await apiFetch('/tasks/mine')
+  const tasks = Array.isArray(result) ? result : result.tasks
+  return Array.isArray(tasks) ? tasks.map(taskToRequest) : []
+}
+
+async function loadMyCaregiverLinks() {
+  const links = await apiFetch('/caregiver-links/mine')
+  return Array.isArray(links) ? links : []
 }
 
 function Notifications({ items, onClose, onClear }) {
@@ -172,6 +446,25 @@ function SeniorProfile({ profile, onEdit, roleLabel = 'Senior', description = 'S
   </section>
 }
 
+function CaregiverLinksPanel({ role, links, onConsent, onRevoke, onRequest }) {
+  const otherPerson = (link) => role === 'senior' ? link.caregiver : link.senior
+  return <section className="senior-box caregiver-review">
+    <div className="senior-box-heading">
+      <div><h2>Caregiver links</h2><p>{role === 'senior' ? 'Review and manage caregivers who can support you.' : 'Manage your connections to seniors.'}</p></div>
+      {role === 'caregiver' && <button type="button" onClick={onRequest}>＋ Request a link</button>}
+    </div>
+    {links.length ? links.map((link) => {
+      const person = otherPerson(link) || {}
+      return <article className="sn-volunteer-card" key={link._id}>
+        <div className="sn-volunteer-info"><strong>{person.fullName || 'SilverNest member'}</strong><span>{person.email || ''}</span></div>
+        <Status status={link.status} />
+        {role === 'senior' && link.status === 'pending' && <button className="sn-approve" onClick={() => onConsent(link._id)}>Approve</button>}
+        {(link.status === 'pending' || link.status === 'active') && <button className="sn-reject" onClick={() => onRevoke(link._id)}>Revoke</button>}
+      </article>
+    }) : <p className="sn-empty-note">No caregiver links yet.</p>}
+  </section>
+}
+
 function SeniorDashboard({ requests, setRequests, wellness, setWellness, notifications, setNotifications, messages, setMessages, onNotifications }) {
   const [editing, setEditing] = useState(null)
   const [showForm, setShowForm] = useState(false)
@@ -181,19 +474,69 @@ function SeniorDashboard({ requests, setRequests, wellness, setWellness, notific
   const [search, setSearch] = useState('')
   const [settingsTab, setSettingsTab] = useState('Personal Information')
   const [seniorProfile, setSeniorProfile] = useServerProfile()
+  const [caregiverLinks, setCaregiverLinks] = useState([])
+  const [linkError, setLinkError] = useState('')
+  const refreshCaregiverLinks = async () => {
+    try {
+      setCaregiverLinks(await loadMyCaregiverLinks())
+      setLinkError('')
+    } catch (err) {
+      setLinkError(err.message || 'Could not load caregiver links.')
+    }
+  }
+  useEffect(() => { refreshCaregiverLinks() }, [])
+  const consentLink = async (id) => {
+    try {
+      await apiFetch(`/caregiver-links/${id}/consent`, { method: 'PATCH' })
+      await refreshCaregiverLinks()
+    } catch (err) { setLinkError(err.message || 'Could not approve this link.') }
+  }
+  const revokeLink = async (id) => {
+    if (!window.confirm('Revoke this caregiver link?')) return
+    try {
+      await apiFetch(`/caregiver-links/${id}/revoke`, { method: 'PATCH' })
+      await refreshCaregiverLinks()
+    } catch (err) { setLinkError(err.message || 'Could not revoke this link.') }
+  }
   const today = new Date().toISOString().slice(0, 10)
   const checkedToday = wellness.date === today
   const active = requests.filter((request) => request.status !== 'Cancelled')
   const pending = active.filter((request) => !request.status.toLowerCase().includes('assigned'))
-  const saveRequest = (form) => {
-    if (editing) setRequests(requests.map((request) => request.id === editing.id ? { ...request, ...form } : request))
-    else setRequests([{ ...form, id: `r-${Date.now()}`, status: 'Waiting for volunteer', volunteer: '' }, ...requests])
-    setNotifications([makeNotification(editing ? `Your request “${form.title}” was updated.` : `Your request “${form.title}” was sent.`), ...notifications])
-    setShowForm(false); setEditing(null)
+  const saveRequest = async (form) => {
+    try {
+      const payload = taskPayloadFromForm(form)
+      if (editing) {
+        await apiFetch(`/tasks/${editing.id}`, { method: 'PATCH', body: payload })
+      } else {
+        await apiFetch('/tasks', { method: 'POST', body: payload })
+      }
+      setRequests(await loadMyRequests())
+      setNotifications([makeNotification(editing ? `Your request “${form.title}” was updated.` : `Your request “${form.title}” was sent.`), ...notifications])
+      setShowForm(false)
+      setEditing(null)
+    } catch (err) {
+      window.alert(err.message || 'Could not save the request.')
+    }
   }
-  const cancelRequest = (id) => {
+  const editRequest = async (request) => {
+    try {
+      const result = await apiFetch(`/tasks/${request.id}`)
+      const task = result.task || result
+      setEditing(taskToRequest(task))
+      setShowForm(true)
+    } catch (err) {
+      window.alert(err.message || 'Could not load this request.')
+    }
+  }
+  const cancelRequest = async (id) => {
     const request = requests.find((item) => item.id === id)
-    if (window.confirm(`Cancel “${request?.title}”?`)) setRequests(requests.map((item) => item.id === id ? { ...item, status: 'Cancelled' } : item))
+    if (!window.confirm(`Cancel “${request?.title}”?`)) return
+    try {
+      await apiFetch(`/tasks/${id}/cancel`, { method: 'PATCH', body: {} })
+      setRequests(await loadMyRequests())
+    } catch (err) {
+      window.alert(err.message || 'Could not cancel the request.')
+    }
   }
   const completeCheckIn = (event) => {
     event.preventDefault()
@@ -204,7 +547,7 @@ function SeniorDashboard({ requests, setRequests, wellness, setWellness, notific
   }
   const navItems = [['Dashboard', '⌂'], ['My Requests', '▤'], ['Messages', '▱'], ['Notifications', '♧'], ['Profile', '◉'], ['Settings', '⚙']]
   const visibleRequests = requests.filter((request) => `${request.title} ${request.category} ${request.details}`.toLowerCase().includes(search.toLowerCase()))
-  const requestList = <div className="sn-request-list">{visibleRequests.length ? visibleRequests.map((request) => <RequestCard key={request.id} request={request} onEdit={(item) => { setEditing(item); setShowForm(true) }} onCancel={cancelRequest} />) : <p className="sn-empty-note">No matching requests.</p>}</div>
+  const requestList = <div className="sn-request-list">{visibleRequests.length ? visibleRequests.map((request) => <RequestCard key={request.id} request={request} onEdit={editRequest} onCancel={cancelRequest} />) : <p className="sn-empty-note">No matching requests.</p>}</div>
 
   return <div className="senior-shell">
     <aside className="senior-sidebar"><Link className="senior-logo" to="/">SilverNest</Link><p className="senior-workspace">Senior workspace</p><nav className="senior-nav" aria-label="Senior workspace navigation">{navItems.map(([label, icon]) => <button key={label} onClick={() => { if (label === 'Notifications') onNotifications(); else { setSection(label); if (label === 'Settings' || label === 'Profile') setSettingsTab('Personal Information') } }} className={section === label ? 'selected' : ''}><span>{icon}</span>{label}</button>)}</nav><Link className="senior-logout" to="/" onClick={clearSession}>⇥ &nbsp; Log Out</Link></aside>
@@ -223,7 +566,7 @@ function SeniorDashboard({ requests, setRequests, wellness, setWellness, notific
         {section === 'Notifications' && <section className="senior-box"><h2>Notifications</h2>{notifications.length ? notifications.map((item) => <div className="senior-notification-row" key={item.id}><strong>{item.text}</strong><span>{item.time}</span></div>) : <p className="sn-empty-note">You’re all caught up.</p>}</section>}
         {section === 'Messages' && <MessageThread messages={messages} setMessages={setMessages} role="senior" senderName={seniorProfile.fullName} partnerName="Alex Morgan" notifications={notifications} setNotifications={setNotifications} />}
         {section === 'Settings' && <SeniorSettings activeTab={settingsTab} onTabChange={setSettingsTab} profile={seniorProfile} setProfile={setSeniorProfile} />}
-        {section === 'Profile' && <SeniorProfile profile={seniorProfile} onEdit={() => { setSection('Settings'); setSettingsTab('Personal Information') }} />}
+        {section === 'Profile' && <><SeniorProfile profile={seniorProfile} onEdit={() => { setSection('Settings'); setSettingsTab('Personal Information') }} /><CaregiverLinksPanel role="senior" links={caregiverLinks} onConsent={consentLink} onRevoke={revokeLink} />{linkError && <p role="alert">{linkError}</p>}</>}
       </main>
     </div>
     {showForm && <RequestForm initial={editing} onSave={saveRequest} onClose={() => { setShowForm(false); setEditing(null) }} />}
@@ -236,19 +579,46 @@ function CaregiverDashboard({ requests, setRequests, volunteers, setVolunteers, 
   const [settingsTab, setSettingsTab] = useState('Personal Information')
   const [caregiverProfile, setCaregiverProfile] = useServerProfile()
   const [showLink, setShowLink] = useState(false)
-  const [linkInput, setLinkInput] = useState(seniorName || '')
+  const [linkInput, setLinkInput] = useState('')
+  const [caregiverLinks, setCaregiverLinks] = useState([])
+  const [linkError, setLinkError] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [toast, setToast] = useState('')
+  const refreshCaregiverLinks = async () => {
+    try {
+      const links = await loadMyCaregiverLinks()
+      setCaregiverLinks(links)
+      const active = links.find((link) => link.status === 'active')
+      setSeniorName(active?.senior?.fullName || '')
+      setLinkError('')
+    } catch (err) {
+      setLinkError(err.message || 'Could not load caregiver links.')
+    }
+  }
+  useEffect(() => { refreshCaregiverLinks() }, [])
+  const activeLinks = caregiverLinks.filter((link) => link.status === 'active')
+  const linkedSeniors = activeLinks.map((link) => link.senior).filter(Boolean)
   const pending = volunteers.filter((item) => item.status === 'Pending')
   const active = requests.filter((request) => request.status !== 'Cancelled')
   const pendingRequests = active.filter((request) => !request.status.toLowerCase().includes('assigned'))
   const navItems = [['Dashboard', '⌂'], ['My Requests', '▤'], ['Messages', '▱'], ['Notifications', '♧'], ['Profile', '◉'], ['Settings', '⚙']]
   const wellnessLabel = wellness.mood || 'Need a Call'
   const wellnessTime = wellness.time || '9:00 AM'
-  const saveRequest = (form) => {
-    setRequests([{ ...form, id: `r-${Date.now()}`, status: 'Waiting for volunteer', volunteer: '' }, ...requests])
-    setNotifications([makeNotification(`A help request for ${seniorName || 'Margaret'} was created.`), ...notifications])
-    setShowForm(false)
+  const saveRequest = async (form) => {
+    const seniorId = form.seniorId || linkedSeniors[0]?._id
+    if (!seniorId) {
+      window.alert('Request a caregiver link and wait for the senior to approve it before creating a task.')
+      return
+    }
+    try {
+      const payload = taskPayloadFromForm(form, seniorId)
+      await apiFetch('/tasks', { method: 'POST', body: payload })
+      setRequests(await loadMyRequests())
+      setNotifications([makeNotification(`A help request for ${seniorName || 'the linked senior'} was created.`), ...notifications])
+      setShowForm(false)
+    } catch (err) {
+      window.alert(err.message || 'Could not create the request.')
+    }
   }
   const decideVolunteer = (id, status) => {
     const volunteer = volunteers.find((item) => item.id === id)
@@ -259,11 +629,26 @@ function CaregiverDashboard({ requests, setRequests, volunteers, setVolunteers, 
     }
     setNotifications([makeNotification(`${volunteer?.name} was ${status.toLowerCase()}.`), ...notifications])
   }
-  const connectSenior = (event) => {
+  const connectSenior = async (event) => {
     event.preventDefault()
-    setSeniorName(linkInput.trim())
-    setShowLink(false)
-    setNotifications([makeNotification(`${linkInput.trim()} is now linked to your caregiver account.`), ...notifications])
+    try {
+      await apiFetch('/caregiver-links', { method: 'POST', body: { seniorEmail: linkInput.trim() } })
+      await refreshCaregiverLinks()
+      setShowLink(false)
+      setLinkInput('')
+      setNotifications([makeNotification('Caregiver link request sent. The senior must approve it.'), ...notifications])
+    } catch (err) {
+      setLinkError(err.message || 'Could not request this caregiver link.')
+    }
+  }
+  const revokeCaregiverLink = async (id) => {
+    if (!window.confirm('Revoke this caregiver link?')) return
+    try {
+      await apiFetch(`/caregiver-links/${id}/revoke`, { method: 'PATCH' })
+      await refreshCaregiverLinks()
+    } catch (err) {
+      setLinkError(err.message || 'Could not revoke this link.')
+    }
   }
   const requestList = active.length ? <div className="sn-request-list">{active.map((request) => <article className="sn-request-card" key={request.id}><div className="sn-request-symbol">{request.category === 'Companionship' ? '♡' : '⌁'}</div><div className="sn-request-body"><div className="sn-request-top"><div><h3>{request.title}</h3><span className="sn-category">{request.category}</span></div><Status status={request.status} /></div><div className="sn-request-meta"><span>▣ {new Date(`${request.date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span><span>◷ {request.time || 'Time not set'}</span>{request.volunteer && <span>♡ {request.volunteer}</span>}</div>{request.details && <p className="sn-request-details">{request.details}</p>}</div></article>)}</div> : <p className="sn-empty-note">No requests yet.</p>
   const volunteerReview = <section className="senior-box caregiver-review"><div className="senior-box-heading"><div><h2>Volunteer requests</h2><p>Review volunteers who offered to help {seniorName || 'Margaret'}.</p></div><span className="sn-count">{pending.length}</span></div>{volunteers.length ? volunteers.map((volunteer) => <article className="sn-volunteer-card" key={volunteer.id}><div className="sn-volunteer-avatar">{volunteer.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}</div><div className="sn-volunteer-info"><strong>{volunteer.name}</strong><span>Request: {volunteer.task}</span><small>{volunteer.date}</small></div>{volunteer.status === 'Pending' ? <div className="sn-review-actions"><button className="sn-approve" onClick={() => decideVolunteer(volunteer.id, 'Approved')}>Approve</button><button className="sn-reject" onClick={() => decideVolunteer(volunteer.id, 'Rejected')}>Reject</button></div> : <Status status={volunteer.status} />}</article>) : <p className="sn-empty-note">No volunteer requests to review.</p>}</section>
@@ -285,22 +670,29 @@ function CaregiverDashboard({ requests, setRequests, volunteers, setVolunteers, 
         {section === 'My Requests' && <div className="caregiver-requests-grid"><section className="senior-box caregiver-request-list"><div className="senior-box-heading"><div><h2>{seniorName || 'Margaret'}’s requests</h2><p>Track assistance requests and their current status.</p></div><button onClick={() => setShowForm(true)}>＋ Request Help</button></div>{requestList}</section>{volunteerReview}</div>}
         {section === 'Messages' && <MessageThread messages={messages} setMessages={setMessages} role="caregiver" senderName={caregiverProfile.fullName} partnerName={seniorName || 'Margaret'} notifications={notifications} setNotifications={setNotifications} />}
         {section === 'Notifications' && <section className="senior-box"><h2>Notifications</h2>{notifications.length ? notifications.map((item) => <div className="senior-notification-row" key={item.id}><strong>{item.text}</strong><span>{item.time}</span></div>) : <p className="sn-empty-note">You’re all caught up.</p>}</section>}
-        {section === 'Profile' && <SeniorProfile profile={{ ...caregiverProfile, emergencyContact: seniorName ? `${seniorName} · ${caregiverProfile.emergencyContact.split('·').at(-1)?.trim() || '(555) 010-2042'}` : 'No linked senior' }} roleLabel="Caregiver" description={`Caregiver account · Linked senior: ${seniorName || 'None'}`} onEdit={() => { setSection('Settings'); setSettingsTab('Personal Information') }} onManageLink={() => { setLinkInput(seniorName || ''); setShowLink(true) }} />}
+        {section === 'Profile' && <><SeniorProfile profile={{ ...caregiverProfile, emergencyContact: seniorName ? `${seniorName} · ${caregiverProfile.emergencyContact.split('·').at(-1)?.trim() || '(555) 010-2042'}` : 'No linked senior' }} roleLabel="Caregiver" description={`Caregiver account · Linked senior: ${seniorName || 'None'}`} onEdit={() => { setSection('Settings'); setSettingsTab('Personal Information') }} onManageLink={() => { setLinkInput(''); setShowLink(true) }} /><CaregiverLinksPanel role="caregiver" links={caregiverLinks} onRequest={() => { setLinkInput(''); setShowLink(true) }} onRevoke={revokeCaregiverLink} />{linkError && <p role="alert">{linkError}</p>}</>}
         {section === 'Settings' && <SeniorSettings activeTab={settingsTab} onTabChange={setSettingsTab} profile={caregiverProfile} setProfile={setCaregiverProfile} roleLabel="Caregiver" preferenceKey="silvernest.caregiver.preferences" />}
       </main>
     </div>
-    {showForm && <RequestForm onSave={saveRequest} onClose={() => setShowForm(false)} />}
-    {showLink && <div className="sn-overlay"><section className="sn-modal sn-link-modal" role="dialog" aria-modal="true" aria-labelledby="link-title"><button className="sn-close" onClick={() => setShowLink(false)} aria-label="Close">×</button><span className="sn-link-illustration">♡</span><p className="sn-eyebrow">FAMILY CONNECTION</p><h2 id="link-title">Link a senior</h2><p className="sn-muted">Enter the senior’s name or invitation code to connect and follow their support.</p><form className="sn-form" onSubmit={connectSenior}><label>Senior’s name or invite code<input value={linkInput} onChange={(event) => setLinkInput(event.target.value)} placeholder="e.g. Margaret Morgan or SN-4821" required /></label><div className="sn-modal-actions"><button type="button" className="sn-button sn-button-light" onClick={() => setShowLink(false)}>Cancel</button><button className="sn-button sn-button-primary">Connect</button></div></form></section></div>}
+    {showForm && <RequestForm onSave={saveRequest} onClose={() => setShowForm(false)} linkedSeniors={linkedSeniors} />}
+    {showLink && <div className="sn-overlay"><section className="sn-modal sn-link-modal" role="dialog" aria-modal="true" aria-labelledby="link-title"><button className="sn-close" onClick={() => setShowLink(false)} aria-label="Close">×</button><span className="sn-link-illustration">♡</span><p className="sn-eyebrow">FAMILY CONNECTION</p><h2 id="link-title">Link a senior</h2><p className="sn-muted">Enter the email address on the senior’s SilverNest account. They must approve your request.</p><form className="sn-form" onSubmit={connectSenior}><label>Senior’s email<input type="email" value={linkInput} onChange={(event) => setLinkInput(event.target.value)} placeholder="senior@example.com" required /></label>{linkError && <p role="alert">{linkError}</p>}<div className="sn-modal-actions"><button type="button" className="sn-button sn-button-light" onClick={() => setShowLink(false)}>Cancel</button><button className="sn-button sn-button-primary">Connect</button></div></form></section></div>}
     {toast && <div className="caregiver-toast" role="status">{toast}</div>}
   </div>
 }
 export default function MemberFeatures() {
   const caregiver = useLocation().pathname === '/caregiver'
-  const [requests, setRequests] = useStoredState('silvernest.requests', starterRequests)
+  const [requests, setRequests] = useState([])
+  useEffect(() => {
+    let cancelled = false
+    loadMyRequests()
+      .then((items) => { if (!cancelled) setRequests(items) })
+      .catch((err) => { if (!cancelled) console.error('Could not load tasks:', err.message) })
+    return () => { cancelled = true }
+  }, [])
   const [messages, setMessages] = useStoredState('silvernest.messages', [])
   const [wellness, setWellness] = useStoredState('silvernest.wellness', {})
   const [volunteers, setVolunteers] = useStoredState('silvernest.volunteers.member2', starterVolunteers)
-  const [seniorName, setSeniorName] = useStoredState('silvernest.linkedSenior.member2', 'Margaret Morgan')
+  const [seniorName, setSeniorName] = useState('')
   const [notifications, setNotifications] = useStoredState('silvernest.notifications', [{ id: 'wellness-alert', text: 'A wellness alert needs attention. Please check in with Margaret.', time: 'Just now' }])
   const [showNotifications, setShowNotifications] = useState(false)
   return <div className="sn-app">{caregiver
