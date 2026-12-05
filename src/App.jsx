@@ -20,7 +20,6 @@ import AdminIssues from './pages/admin/ReportedIssues.jsx';
 import AdminStatistics from './pages/admin/Statistics.jsx';
 import AdminSettings from './pages/admin/Settings.jsx';
 
-import { apiFetch, saveSession } from './lib/api.js';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 
 import NotFound from './pages/NotFound.jsx';
