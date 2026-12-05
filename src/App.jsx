@@ -4,7 +4,8 @@ import {
   Routes,
   Link,
   useNavigate,
-  useLocation
+  useLocation,
+  useParams
 } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 
@@ -19,13 +20,13 @@ import AdminIssues from './pages/admin/ReportedIssues.jsx';
 import AdminStatistics from './pages/admin/Statistics.jsx';
 import AdminSettings from './pages/admin/Settings.jsx';
 
-import { apiFetch, saveSession } from './lib/api.js';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import ReportConcernForm from './components/ReportConcernForm.jsx';
 import NotFound from './pages/NotFound.jsx';
 import Activate from './pages/Activate.jsx';
 import ConfirmEmail from './pages/ConfirmEmail.jsx';
 import Services from './pages/Services.jsx';
+import { apiFetch, saveSession, clearSession, getUser } from './lib/api.js';
 
 
 // =====================================================
@@ -141,6 +142,13 @@ function ScrollToSection() {
 
   return null;
 }
+function switchRole(role) {
+  const user = getUser();
+  if (user && user.role !== role) {
+    clearSession();
+    localStorage.removeItem('token');
+  }
+}
 
 
 function PlaceForEveryone() {
@@ -161,6 +169,7 @@ function PlaceForEveryone() {
           <Link
             to="/senior"
             className="role-dashboard-link"
+            onClick={() => switchRole('senior')}
           >
             Open senior dashboard →
           </Link>
@@ -177,6 +186,7 @@ function PlaceForEveryone() {
           <Link
             to="/caregiver"
             className="role-dashboard-link"
+            onClick={() => switchRole('caregiver')}
           >
             Open caregiver dashboard →
           </Link>
@@ -193,6 +203,7 @@ function PlaceForEveryone() {
           <Link
             to="/volunteer"
             className="role-dashboard-link"
+            onClick={() => switchRole('volunteer')}
           >
             Open volunteer dashboard →
           </Link>
@@ -251,6 +262,7 @@ function Login() {
   const [submitting, setSubmitting] = useState(false);
 
   const navigate = useNavigate();
+  const location = useLocation();
 
   async function handleLogin(event) {
     event.preventDefault();
@@ -295,7 +307,10 @@ function Login() {
             : '/volunteer-pending';
       }
 
-      navigate(target || '/', { replace: true });
+      const from = location.state?.from;
+      const roleHome = { senior: '/senior', caregiver: '/caregiver', volunteer: '/volunteer', admin: '/admin' }[user.role];
+      const goBack = from && roleHome && from.startsWith(roleHome);
+      navigate(goBack ? from : (target || '/'), { replace: true });
 
     } catch (err) {
       setLoginError(err.message || 'Login failed.');
@@ -394,6 +409,13 @@ function Login() {
           </button>
 
         </form>
+        
+        <div className="login-demo-note" style={{ fontSize: '0.85rem', marginTop: '1rem', opacity: 0.85 }}>
+          <strong>Demo accounts</strong> (password <code>DemoPass123</code>):
+          <br />senior.demo@silvernest.test
+          <br />caregiver.demo@silvernest.test
+          <br />volunteer.approved.demo@silvernest.test
+        </div>
 
         <p>
           Don't have an account?{' '}
@@ -1093,6 +1115,337 @@ function AccountActivated() {
     </ActivationLayout>
   );
 }
+const servicesData = [
+  {
+    id: "grocery",
+    title: "Grocery Pickup",
+    category: "Grocery",
+    description: "Groceries picked up and delivered."
+  },
+  {
+    id: "pharmacy",
+    title: "Pharmacy Pickup",
+    category: "Pharmacy",
+    description: "Collect your pharmacy essentials."
+  },
+  {
+    id: "chores",
+    title: "Light Household Chores",
+    category: "Chores",
+    description: "A hand with light tidying at home."
+  },
+  {
+    id: "walks",
+    title: "Accompanied Walks",
+    category: "Walks",
+    description: "Friendly company on a local walk."
+  }
+];
+
+function ServicesCatalog() {
+  const [searchInput, setSearchInput] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [category, setCategory] = useState("All");
+
+  const filteredServices = servicesData.filter((service) => {
+    const matchesCategory =
+      category === "All" || service.category === category;
+
+    const matchesSearch = service.title
+      .toLowerCase()
+      .includes(searchQuery.toLowerCase());
+
+    return matchesCategory && matchesSearch;
+  });
+
+  function handleSearch(event) {
+    event.preventDefault();
+    setSearchQuery(searchInput.trim().slice(0, 50));
+  }
+
+  function clearFilters() {
+    setSearchInput("");
+    setSearchQuery("");
+    setCategory("All");
+  }
+
+  return (
+    <>
+      <Navbar />
+
+      <main className="services-page">
+        <h1>Our Services</h1>
+        <p>
+          Everyday, non-medical help from vetted volunteers
+          in your neighborhood.
+        </p>
+
+        
+        <form onSubmit={handleSearch} className="services-search">
+          <input
+            type="text"
+            placeholder="Search services (e.g., pharmacy)"
+            value={searchInput}
+            maxLength={50}
+            onChange={(event) =>
+              setSearchInput(event.target.value)
+            }
+          />
+          <button type="submit">Search</button>
+        </form>
+
+        {/* Category filters */}
+        <div className="services-filters">
+          {["All", "Grocery", "Pharmacy", "Chores", "Walks"].map(
+            (item) => (
+              <button
+                key={item}
+                type="button"
+                className={category === item ? "active" : ""}
+                onClick={() => setCategory(item)}
+              >
+                {item}
+              </button>
+            )
+          )}
+        </div>
+
+        {/* Service cards / No results */}
+        {filteredServices.length > 0 ? (
+          <div className="services-grid">
+            {filteredServices.map((service) => (
+              <div className="service-card" key={service.id}>
+                <div className="service-icon" />
+
+                <div className="service-info">
+                  <h3>{service.title}</h3>
+                  <p>{service.description}</p>
+                </div>
+
+                <Link
+                  to={`/services/${service.id}`}
+                  className="service-learn-btn"
+                >
+                  Learn more
+                </Link>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="services-empty">
+            <div className="service-icon" />
+            <h3>No results found</h3>
+            <p>
+              No services match "{searchQuery}".
+              Try another search or clear your filters.
+            </p>
+            <button type="button" onClick={clearFilters}>
+              Clear Filters
+            </button>
+          </div>
+        )}
+
+        {/* Recent requests */}
+        <section className="recent-requests">
+          <h2>Recent requests in your community</h2>
+
+          {[
+            ["Grocery Pickup", "Northside", "Today, 2–4 PM"],
+            ["Pharmacy Pickup", "Oak Park", "Tomorrow, 10 AM"],
+            ["Accompanied Walks", "Riverside", "Tomorrow, 3 PM"]
+          ].map(([name, area, time]) => (
+            <div className="request-row" key={name}>
+              <strong>{name}</strong>
+              <span>{area}</span>
+              <span>{time}</span>
+              <Link to="/signup?role=Volunteer">
+                Sign up to accept
+              </Link>
+            </div>
+          ))}
+        </section>
+      </main>
+
+      <Footer />
+    </>
+  );
+}
+
+const serviceDetailsData = {
+  grocery: {
+    title: "Grocery Pickup",
+    description:
+      "A vetted volunteer picks up your groceries and delivers them to your door.",
+    included: [
+      "Picking up your prepared grocery order",
+      "Delivery to your doorstep",
+      "A confirmation note when done"
+    ],
+    excluded: [
+      "Paying for groceries",
+      "Buying items without your prior approval",
+      "Heavy lifting or moving furniture"
+    ]
+  },
+
+  pharmacy: {
+    title: "Pharmacy Pickup",
+    description:
+      "A vetted volunteer collects your prescription from the pharmacy and brings it to your door.",
+    included: [
+      "Collecting prescriptions that are already prepared",
+      "Delivery to your doorstep",
+      "A confirmation note and photo when done"
+    ],
+    excluded: [
+      "Medical advice of any kind",
+      "Giving or administering medication",
+      "Buying anything without your prior approval"
+    ]
+  },
+
+  chores: {
+    title: "Light Household Chores",
+    description:
+      "A vetted volunteer helps with simple household tasks.",
+    included: [
+      "Light tidying and organizing",
+      "Simple household assistance",
+      "Confirmation when the task is completed"
+    ],
+    excluded: [
+      "Heavy lifting",
+      "Professional cleaning services",
+      "Repairs requiring specialized skills"
+    ]
+  },
+
+  walks: {
+    title: "Accompanied Walks",
+    description:
+      "A vetted volunteer provides friendly companionship during a local walk.",
+    included: [
+      "Companionship during a local walk",
+      "Walking at a comfortable pace",
+      "Confirmation when the walk is completed"
+    ],
+    excluded: [
+      "Medical supervision",
+      "Physical therapy",
+      "Emergency medical assistance"
+    ]
+  }
+};
+
+function ServiceDetails() {
+  const { id } = useParams();
+
+  const service = serviceDetailsData[id];
+
+  if (!service) {
+    return (
+      <>
+        <Navbar />
+        <main className="service-details-page">
+          <h1>Service not found</h1>
+          <Link to="/services">Back to Services</Link>
+        </main>
+        <Footer />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Navbar />
+
+      <main className="service-details-page">
+
+        {/* Breadcrumb */}
+        <div className="service-breadcrumb">
+          <Link to="/services">Services</Link>
+          <span> / {service.title}</span>
+        </div>
+
+        {/* Service introduction */}
+        <h1>{service.title}</h1>
+        <p className="service-details-description">
+          {service.description}
+        </p>
+
+        {/* Included and excluded */}
+        <div className="service-details-grid">
+
+          <div className="service-details-card">
+            <h3>What's included</h3>
+            <ul>
+              {service.included.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="service-details-card">
+            <h3>What's not included</h3>
+            <ul>
+              {service.excluded.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+
+        </div>
+
+        {/* How it works */}
+        <section className="service-details-steps">
+          <h2>How it works</h2>
+
+          <div className="service-steps-grid">
+            <div>
+              <span>1</span>
+              Create an account and post the request.
+            </div>
+
+            <div>
+              <span>2</span>
+              A vetted volunteer nearby accepts it.
+            </div>
+
+            <div>
+              <span>3</span>
+              Delivery is confirmed and family is notified.
+            </div>
+          </div>
+        </section>
+
+        {/* Action buttons */}
+        <div className="service-details-actions">
+          <Link
+            to="/signup"
+            className="service-request-btn"
+          >
+            Sign up to request this
+          </Link>
+
+          <Link
+            to="/services"
+            className="service-back-btn"
+          >
+            Back to Services
+          </Link>
+        </div>
+
+        <p className="service-details-note">
+          Volunteers are vetted and approved by an admin
+          before they can help.
+        </p>
+
+      </main>
+
+      <Footer />
+    </>
+  );
+}
 
 
 // =====================================================
@@ -1476,6 +1829,8 @@ function App() {
         />
 
         {/* Not found */}
+        
+        <Route path="/services/:id" element={<ServiceDetails />} />
 
         <Route
           path="*"

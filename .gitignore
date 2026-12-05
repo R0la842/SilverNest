@@ -151,3 +151,4 @@ vite.config.ts.timestamp-*
 server/uploads/
 
 server/uploads/
+.vercel

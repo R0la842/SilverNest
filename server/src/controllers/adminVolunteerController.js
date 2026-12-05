@@ -1,11 +1,13 @@
 import User, {
     VOLUNTEER_APPROVAL_STATUSES
 } from "../models/User.js";
-import path from "path";
-import fs from "fs";
-import { VERIFICATION_DIR } from "../middleware/upload.js";
-// Format volunteer information
-function volunteerData(user) {
+
+import VerificationDocument from "../models/VerificationDocument.js";
+
+const validId = id =>
+    typeof id === "string" && /^[a-fA-F0-9]{24}$/.test(id);
+
+function volunteerData(user, hasDocument) {
     return {
         id: user._id,
         fullName: user.fullName,
@@ -15,13 +17,18 @@ function volunteerData(user) {
         accountStatus: user.accountStatus,
         volunteerApprovalStatus: user.volunteerApprovalStatus,
         emailVerified: user.emailVerified,
-        hasDocument: Boolean(user.verificationDocument?.storageKey),
+        hasDocument: Boolean(hasDocument),
         createdAt: user.createdAt,
         updatedAt: user.updatedAt
     };
 }
 
-// Get all volunteers
+async function documentExists(userId) {
+    return Boolean(await VerificationDocument.exists({
+        owner: userId
+    }));
+}
+
 export async function getVolunteers(req, res, next) {
     try {
         const { search, status } = req.query;
@@ -62,11 +69,23 @@ export async function getVolunteers(req, res, next) {
         }
 
         const volunteers = await User.find(filter)
-            .select("+verificationDocument")
             .sort({ createdAt: -1 });
 
-        res.status(200).json(
-            volunteers.map(volunteerData)
+        const documents = await VerificationDocument.find({
+            owner: { $in: volunteers.map(v => v._id) }
+        }).select("owner");
+
+        const owners = new Set(
+            documents.map(doc => String(doc.owner))
+        );
+
+        return res.status(200).json(
+            volunteers.map(volunteer =>
+                volunteerData(
+                    volunteer,
+                    owners.has(String(volunteer._id))
+                )
+            )
         );
 
     } catch (error) {
@@ -74,12 +93,11 @@ export async function getVolunteers(req, res, next) {
     }
 }
 
-// Get volunteer details
 export async function getVolunteerById(req, res, next) {
     try {
         const { id } = req.params;
 
-        if (!/^[a-fA-F0-9]{24}$/.test(id)) {
+        if (!validId(id)) {
             return res.status(400).json({
                 message: "Invalid volunteer ID",
                 errors: []
@@ -89,7 +107,7 @@ export async function getVolunteerById(req, res, next) {
         const volunteer = await User.findOne({
             _id: id,
             role: "volunteer"
-        }).select("+verificationDocument");
+        });
 
         if (!volunteer) {
             return res.status(404).json({
@@ -98,8 +116,10 @@ export async function getVolunteerById(req, res, next) {
             });
         }
 
-        res.status(200).json(
-            volunteerData(volunteer)
+        const hasDocument = await documentExists(id);
+
+        return res.status(200).json(
+            volunteerData(volunteer, hasDocument)
         );
 
     } catch (error) {
@@ -107,13 +127,12 @@ export async function getVolunteerById(req, res, next) {
     }
 }
 
-// Update volunteer verification status
 export async function updateVerification(req, res, next) {
     try {
         const { id } = req.params;
         const { volunteerApprovalStatus } = req.body ?? {};
 
-        if (!/^[a-fA-F0-9]{24}$/.test(id)) {
+        if (!validId(id)) {
             return res.status(400).json({
                 message: "Invalid volunteer ID",
                 errors: []
@@ -130,19 +149,22 @@ export async function updateVerification(req, res, next) {
                 errors: []
             });
         }
+
+        const applicant = await User.findOne({
+            _id: id,
+            role: "volunteer"
+        });
+
+        if (!applicant) {
+            return res.status(404).json({
+                message: "Volunteer not found",
+                errors: []
+            });
+        }
+
+        const hasDocument = await documentExists(id);
+
         if (volunteerApprovalStatus === "approved") {
-            const applicant = await User.findOne({
-                _id: id,
-                role: "volunteer"
-            }).select("+verificationDocument");
-
-            if (!applicant) {
-                return res.status(404).json({
-                    message: "Volunteer not found",
-                    errors: []
-                });
-            }
-
             if (!applicant.emailVerified) {
                 return res.status(400).json({
                     message: "Email must be verified before approval",
@@ -150,13 +172,14 @@ export async function updateVerification(req, res, next) {
                 });
             }
 
-            if (!applicant.verificationDocument?.storageKey) {
+            if (!hasDocument) {
                 return res.status(400).json({
                     message: "Verification document is required",
                     errors: []
                 });
             }
         }
+
         const volunteer = await User.findOneAndUpdate(
             {
                 _id: id,
@@ -169,7 +192,7 @@ export async function updateVerification(req, res, next) {
                 new: true,
                 runValidators: true
             }
-        ).select("+verificationDocument");
+        );
 
         if (!volunteer) {
             return res.status(404).json({
@@ -178,20 +201,21 @@ export async function updateVerification(req, res, next) {
             });
         }
 
-        res.status(200).json(
-            volunteerData(volunteer)
+        return res.status(200).json(
+            volunteerData(volunteer, hasDocument)
         );
 
     } catch (error) {
         next(error);
     }
 }
-// Get private volunteer verification document
+
+// Get private volunteer verification document (stored in MongoDB)
 export async function getVolunteerDocument(req, res, next) {
     try {
         const { id } = req.params;
 
-        if (!/^[a-fA-F0-9]{24}$/.test(id)) {
+        if (!validId(id)) {
             return res.status(400).json({
                 message: "Invalid volunteer ID",
                 errors: []
@@ -201,7 +225,7 @@ export async function getVolunteerDocument(req, res, next) {
         const volunteer = await User.findOne({
             _id: id,
             role: "volunteer"
-        }).select("+verificationDocument");
+        });
 
         if (!volunteer) {
             return res.status(404).json({
@@ -210,47 +234,30 @@ export async function getVolunteerDocument(req, res, next) {
             });
         }
 
-        const document = volunteer.verificationDocument;
+        const document = await VerificationDocument.findOne({
+            owner: id
+        })
+            .sort({ createdAt: -1 })
+            .select("+data");
 
-        if (!document?.storageKey) {
+        if (!document || !document.data?.length) {
             return res.status(404).json({
                 message: "Verification document not found",
                 errors: []
             });
         }
 
-        if (!/^[a-f0-9]{32}\.(pdf|jpg|png)$/.test(document.storageKey)) {
-            return res.status(400).json({
-                message: "Invalid document reference",
-                errors: []
-            });
-        }
-
-        const filePath = path.join(
-            VERIFICATION_DIR,
-            document.storageKey
+        res.attachment(
+            document.originalName || "verification-document"
         );
 
-        if (!fs.existsSync(filePath)) {
-            return res.status(404).json({
-                message: "Document file not found",
-                errors: []
-            });
-        }
-
+        res.setHeader("Content-Type", document.mimeType);
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Content-Type-Options", "nosniff");
 
-        res.download(
-            filePath,
-            document.originalName,
-            (error) => {
-                if (error) next(error);
-            }
-        );
+        return res.status(200).send(document.data);
 
     } catch (error) {
         next(error);
     }
 }
-

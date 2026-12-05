@@ -1,7 +1,7 @@
 import Setting from "../models/Setting.js";
 export async function getSettings(req, res, next) {
     try {
-        const settings = await Setting.findOne({ key: "platform" });
+        let settings = await Setting.findOne({ key: "platform" });
         if (!settings) {
 
             settings = await Setting.findOneAndUpdate(
