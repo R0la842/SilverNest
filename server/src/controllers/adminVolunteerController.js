@@ -210,6 +210,7 @@ export async function updateVerification(req, res, next) {
     }
 }
 
+// Get private volunteer verification document (stored in MongoDB)
 export async function getVolunteerDocument(req, res, next) {
     try {
         const { id } = req.params;
@@ -242,19 +243,6 @@ export async function getVolunteerDocument(req, res, next) {
         if (!document || !document.data?.length) {
             return res.status(404).json({
                 message: "Verification document not found",
-                errors: []
-            });
-        }
-
-        const allowedTypes = [
-            "application/pdf",
-            "image/jpeg",
-            "image/png"
-        ];
-
-        if (!allowedTypes.includes(document.mimeType)) {
-            return res.status(400).json({
-                message: "Invalid document type",
                 errors: []
             });
         }
