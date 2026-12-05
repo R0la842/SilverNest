@@ -252,6 +252,7 @@ function Login() {
   const [submitting, setSubmitting] = useState(false);
 
   const navigate = useNavigate();
+  const location = useLocation();
 
   async function handleLogin(event) {
     event.preventDefault();
@@ -296,7 +297,10 @@ function Login() {
             : '/volunteer-pending';
       }
 
-      navigate(target || '/', { replace: true });
+      const from = location.state?.from;
+      const roleHome = { senior: '/senior', caregiver: '/caregiver', volunteer: '/volunteer', admin: '/admin' }[user.role];
+      const goBack = from && roleHome && from.startsWith(roleHome);
+      navigate(goBack ? from : (target || '/'), { replace: true });
 
     } catch (err) {
       setLoginError(err.message || 'Login failed.');
@@ -395,6 +399,13 @@ function Login() {
           </button>
 
         </form>
+        
+        <div className="login-demo-note" style={{ fontSize: '0.85rem', marginTop: '1rem', opacity: 0.85 }}>
+          <strong>Demo accounts</strong> (password <code>DemoPass123</code>):
+          <br />senior.demo@silvernest.test
+          <br />caregiver.demo@silvernest.test
+          <br />volunteer.approved.demo@silvernest.test
+        </div>
 
         <p>
           Don't have an account?{' '}
