@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import app from './app.js'
 import { connectDB } from './config/db.js'
-import { startWeeklySummaryScheduler } from './src/services/weeklySummaryService.js'
+import { startWeeklySummaryScheduler } from './services/weeklySummaryService.js'
 
 const PORT = process.env.PORT || 5000
 
