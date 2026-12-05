@@ -27,6 +27,7 @@ import NotFound from './pages/NotFound.jsx';
 import Activate from './pages/Activate.jsx';
 import ConfirmEmail from './pages/ConfirmEmail.jsx';
 import Services from './pages/Services.jsx';
+import { apiFetch, saveSession, clearSession, getUser } from './lib/api.js';
 
 
 // =====================================================
@@ -142,6 +143,13 @@ function ScrollToSection() {
 
   return null;
 }
+function switchRole(role) {
+  const user = getUser();
+  if (user && user.role !== role) {
+    clearSession();
+    localStorage.removeItem('token');
+  }
+}
 
 
 function PlaceForEveryone() {
@@ -162,6 +170,7 @@ function PlaceForEveryone() {
           <Link
             to="/senior"
             className="role-dashboard-link"
+            onClick={() => switchRole('senior')}
           >
             Open senior dashboard →
           </Link>
@@ -178,6 +187,7 @@ function PlaceForEveryone() {
           <Link
             to="/caregiver"
             className="role-dashboard-link"
+            onClick={() => switchRole('caregiver')}
           >
             Open caregiver dashboard →
           </Link>
@@ -194,6 +204,7 @@ function PlaceForEveryone() {
           <Link
             to="/volunteer"
             className="role-dashboard-link"
+            onClick={() => switchRole('volunteer')}
           >
             Open volunteer dashboard →
           </Link>
