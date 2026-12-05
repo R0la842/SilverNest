@@ -21,7 +21,7 @@ import AdminStatistics from './pages/admin/Statistics.jsx';
 import AdminSettings from './pages/admin/Settings.jsx';
 
 import ProtectedRoute from './components/ProtectedRoute.jsx';
-
+import ReportConcernForm from './components/ReportConcernForm.jsx';
 import NotFound from './pages/NotFound.jsx';
 import Activate from './pages/Activate.jsx';
 import ConfirmEmail from './pages/ConfirmEmail.jsx';
@@ -1521,35 +1521,38 @@ function Contact() {
 
 function Safety() {
   return (
-    <div className="footer-page">
+    <>
+      <Navbar />
+      <div className="footer-page">
+        <h1>Safety at SilverNest</h1>
 
-      <h1>Safety at SilverNest</h1>
+        <p>
+          Your safety and trust are our priorities.
+        </p>
 
-      <p>
-        Your safety and trust are our priorities.
-      </p>
+        <h2>Volunteer Verification</h2>
 
-      <h2>Volunteer Verification</h2>
+        <p>
+          Volunteers must complete a verification process
+          and receive administrator approval before helping seniors.
+        </p>
 
-      <p>
-        Volunteers must complete a verification process
-        and receive administrator approval before helping seniors.
-      </p>
+        <h2>Non-Medical Assistance</h2>
 
-      <h2>Non-Medical Assistance</h2>
+        <p>
+          SilverNest volunteers provide everyday assistance
+          and companionship, not medical treatment or emergency services.
+        </p>
 
-      <p>
-        SilverNest volunteers provide everyday assistance
-        and companionship, not medical treatment or emergency services.
-      </p>
+        <h2>Report a Concern</h2>
 
-      <h2>Report a Concern</h2>
+        <p>
+          Users can report safety concerns for administrator review.
+        </p>
 
-      <p>
-        Users can report safety concerns for administrator review.
-      </p>
-
-    </div>
+        <ReportConcernForm />
+      </div>
+    </>
   );
 }
 
