@@ -2,9 +2,19 @@ import mongoose from 'mongoose'
 import Task from '../models/Task.js'
 import User from '../models/User.js'
 import CaregiverLink from '../models/CaregiverLink.js'
-import { notify } from '../services/notificationService.js'
+import { notify, notifyAdmins } from '../services/notificationService.js'
 
-// 1. Approve/reject volunteer: Active linked caregiver, OR senior if no active caregiver is linked
+async function notifyAdminTaskStatus(task, sender) {
+  await notifyAdmins(
+    'requestStatusUpdates',
+    'Request Status Updated',
+    `An assistance request status changed to ${task.status}.`,
+    sender
+  ).catch(error => {
+    console.error('Notification failed:', error)
+  })
+}
+
 async function canDecideVolunteerRequest(user, task) {
   if (user.role === 'caregiver') {
     const link = await CaregiverLink.findOne({
@@ -14,6 +24,7 @@ async function canDecideVolunteerRequest(user, task) {
     })
     return Boolean(link)
   }
+
   if (user.role === 'senior' && String(task.senior) === String(user._id)) {
     const hasActiveCaregiver = await CaregiverLink.exists({
       senior: task.senior,
@@ -21,12 +32,15 @@ async function canDecideVolunteerRequest(user, task) {
     })
     return !hasActiveCaregiver
   }
+
   return false
 }
 
-// 2. Approve/reject completion: Senior or active linked caregiver only
 async function canReviewCompletion(user, task) {
-  if (user.role === 'senior' && String(task.senior) === String(user._id)) return true
+  if (user.role === 'senior' && String(task.senior) === String(user._id)) {
+    return true
+  }
+
   if (user.role === 'caregiver') {
     const link = await CaregiverLink.findOne({
       senior: task.senior,
@@ -35,10 +49,10 @@ async function canReviewCompletion(user, task) {
     })
     return Boolean(link)
   }
+
   return false
 }
 
-// 3. Cancel task: Senior, active linked caregiver, or admin
 async function canCancelTask(user, task) {
   if (user.role === 'admin') return true
   return canReviewCompletion(user, task)
@@ -47,12 +61,19 @@ async function canCancelTask(user, task) {
 export async function approveVolunteer(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+      return res.status(400).json({
+        message: 'Invalid task ID',
+        errors: [],
+      })
     }
 
     const existing = await Task.findById(req.params.id)
+
     if (!existing) {
-      return res.status(404).json({ message: 'Task not found', errors: [] })
+      return res.status(404).json({
+        message: 'Task not found',
+        errors: [],
+      })
     }
 
     if (!(await canDecideVolunteerRequest(req.user, existing))) {
@@ -71,8 +92,8 @@ export async function approveVolunteer(req, res, next) {
 
     const volunteerId = existing.requestedVolunteer
 
-    // Recheck volunteer eligibility & active status
     const volunteer = await User.findById(volunteerId)
+
     if (
       !volunteer ||
       volunteer.role !== 'volunteer' ||
@@ -85,7 +106,6 @@ export async function approveVolunteer(req, res, next) {
       })
     }
 
-    // Recheck schedule conflicts with currently assigned/in-progress tasks
     const conflict = await Task.findOne({
       _id: { $ne: existing._id },
       assignedVolunteer: volunteerId,
@@ -134,6 +154,8 @@ export async function approveVolunteer(req, res, next) {
       })
     }
 
+    await notifyAdminTaskStatus(updatedTask, req.user._id)
+
     await notify({
       recipient: volunteerId,
       sender: req.user._id,
@@ -152,12 +174,19 @@ export async function approveVolunteer(req, res, next) {
 export async function rejectVolunteer(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+      return res.status(400).json({
+        message: 'Invalid task ID',
+        errors: [],
+      })
     }
 
     const existing = await Task.findById(req.params.id)
+
     if (!existing) {
-      return res.status(404).json({ message: 'Task not found', errors: [] })
+      return res.status(404).json({
+        message: 'Task not found',
+        errors: [],
+      })
     }
 
     if (!(await canDecideVolunteerRequest(req.user, existing))) {
@@ -210,6 +239,8 @@ export async function rejectVolunteer(req, res, next) {
       })
     }
 
+    await notifyAdminTaskStatus(updatedTask, req.user._id)
+
     await notify({
       recipient: rejectedVolunteerId,
       sender: req.user._id,
@@ -228,15 +259,25 @@ export async function rejectVolunteer(req, res, next) {
 export async function startTask(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+      return res.status(400).json({
+        message: 'Invalid task ID',
+        errors: [],
+      })
     }
 
     const existing = await Task.findById(req.params.id)
+
     if (!existing) {
-      return res.status(404).json({ message: 'Task not found', errors: [] })
+      return res.status(404).json({
+        message: 'Task not found',
+        errors: [],
+      })
     }
 
-    if (!existing.assignedVolunteer || String(existing.assignedVolunteer) !== String(req.user._id)) {
+    if (
+      !existing.assignedVolunteer ||
+      String(existing.assignedVolunteer) !== String(req.user._id)
+    ) {
       return res.status(403).json({
         message: 'Only the assigned volunteer can start this task',
         errors: [],
@@ -244,6 +285,7 @@ export async function startTask(req, res, next) {
     }
 
     const now = new Date()
+
     const updatedTask = await Task.findOneAndUpdate(
       {
         _id: existing._id,
@@ -276,6 +318,8 @@ export async function startTask(req, res, next) {
       })
     }
 
+    await notifyAdminTaskStatus(updatedTask, req.user._id)
+
     await notify({
       recipient: updatedTask.senior,
       sender: req.user._id,
@@ -294,23 +338,37 @@ export async function startTask(req, res, next) {
 export async function submitTaskCompletion(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+      return res.status(400).json({
+        message: 'Invalid task ID',
+        errors: [],
+      })
     }
 
     const completionNotes = req.body?.completionNotes?.trim()
+
     if (!completionNotes) {
       return res.status(400).json({
         message: 'Completion notes are required',
-        errors: [{ field: 'completionNotes', message: 'Please provide completion notes' }],
+        errors: [{
+          field: 'completionNotes',
+          message: 'Please provide completion notes',
+        }],
       })
     }
 
     const existing = await Task.findById(req.params.id)
+
     if (!existing) {
-      return res.status(404).json({ message: 'Task not found', errors: [] })
+      return res.status(404).json({
+        message: 'Task not found',
+        errors: [],
+      })
     }
 
-    if (!existing.assignedVolunteer || String(existing.assignedVolunteer) !== String(req.user._id)) {
+    if (
+      !existing.assignedVolunteer ||
+      String(existing.assignedVolunteer) !== String(req.user._id)
+    ) {
       return res.status(403).json({
         message: 'Only the assigned volunteer can submit completion',
         errors: [],
@@ -318,11 +376,13 @@ export async function submitTaskCompletion(req, res, next) {
     }
 
     const now = new Date()
+
     const setFields = {
       completionNotes,
       submittedAt: now,
       status: 'Awaiting Review',
     }
+
     if (req.file) {
       setFields.completionPhoto = req.file.filename
     }
@@ -357,6 +417,8 @@ export async function submitTaskCompletion(req, res, next) {
       })
     }
 
+    await notifyAdminTaskStatus(updatedTask, req.user._id)
+
     const links = await CaregiverLink.find({
       senior: updatedTask.senior,
       status: 'active',
@@ -365,11 +427,11 @@ export async function submitTaskCompletion(req, res, next) {
     const recipientIds = new Set([
       String(updatedTask.senior),
       String(updatedTask.creator),
-      ...links.map((l) => String(l.caregiver)),
+      ...links.map(l => String(l.caregiver)),
     ])
 
     await Promise.all(
-      [...recipientIds].map((recipientId) =>
+      [...recipientIds].map(recipientId =>
         notify({
           recipient: recipientId,
           sender: req.user._id,
@@ -390,12 +452,19 @@ export async function submitTaskCompletion(req, res, next) {
 export async function approveTaskCompletion(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+      return res.status(400).json({
+        message: 'Invalid task ID',
+        errors: [],
+      })
     }
 
     const existing = await Task.findById(req.params.id)
+
     if (!existing) {
-      return res.status(404).json({ message: 'Task not found', errors: [] })
+      return res.status(404).json({
+        message: 'Task not found',
+        errors: [],
+      })
     }
 
     if (!(await canReviewCompletion(req.user, existing))) {
@@ -412,7 +481,9 @@ export async function approveTaskCompletion(req, res, next) {
       })
     }
 
-    const durationMs = existing.endTime.getTime() - existing.startTime.getTime()
+    const durationMs =
+      existing.endTime.getTime() - existing.startTime.getTime()
+
     if (durationMs <= 0) {
       return res.status(400).json({
         message: 'Invalid task schedule: end time must be after start time',
@@ -420,7 +491,9 @@ export async function approveTaskCompletion(req, res, next) {
       })
     }
 
-    const calculatedHours = Math.round((durationMs / (1000 * 60 * 60)) * 100) / 100
+    const calculatedHours =
+      Math.round((durationMs / (1000 * 60 * 60)) * 100) / 100
+
     const now = new Date()
 
     const updatedTask = await Task.findOneAndUpdate(
@@ -460,6 +533,8 @@ export async function approveTaskCompletion(req, res, next) {
       })
     }
 
+    await notifyAdminTaskStatus(updatedTask, req.user._id)
+
     await notify({
       recipient: updatedTask.assignedVolunteer,
       sender: req.user._id,
@@ -478,22 +553,31 @@ export async function approveTaskCompletion(req, res, next) {
 export async function rejectTaskCompletion(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+      return res.status(400).json({
+        message: 'Invalid task ID',
+        errors: [],
+      })
     }
 
     const rejectionReason = req.body?.rejectionReason?.trim()
+
     if (!rejectionReason) {
       return res.status(400).json({
         message: 'Rejection reason is required',
-        errors: [
-          { field: 'rejectionReason', message: 'Please explain why completion was rejected' },
-        ],
+        errors: [{
+          field: 'rejectionReason',
+          message: 'Please explain why completion was rejected',
+        }],
       })
     }
 
     const existing = await Task.findById(req.params.id)
+
     if (!existing) {
-      return res.status(404).json({ message: 'Task not found', errors: [] })
+      return res.status(404).json({
+        message: 'Task not found',
+        errors: [],
+      })
     }
 
     if (!(await canReviewCompletion(req.user, existing))) {
@@ -504,6 +588,7 @@ export async function rejectTaskCompletion(req, res, next) {
     }
 
     const now = new Date()
+
     const updatedTask = await Task.findOneAndUpdate(
       {
         _id: existing._id,
@@ -537,6 +622,8 @@ export async function rejectTaskCompletion(req, res, next) {
       })
     }
 
+    await notifyAdminTaskStatus(updatedTask, req.user._id)
+
     if (updatedTask.assignedVolunteer) {
       await notify({
         recipient: updatedTask.assignedVolunteer,
@@ -557,12 +644,19 @@ export async function rejectTaskCompletion(req, res, next) {
 export async function cancelTask(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+      return res.status(400).json({
+        message: 'Invalid task ID',
+        errors: [],
+      })
     }
 
     const existing = await Task.findById(req.params.id)
+
     if (!existing) {
-      return res.status(404).json({ message: 'Task not found', errors: [] })
+      return res.status(404).json({
+        message: 'Task not found',
+        errors: [],
+      })
     }
 
     if (!(await canCancelTask(req.user, existing))) {
@@ -581,7 +675,10 @@ export async function cancelTask(req, res, next) {
 
     const previousStatus = existing.status
     const reason = req.body?.reason?.trim() || 'Task cancelled'
-    const volunteerToNotify = existing.assignedVolunteer || existing.requestedVolunteer
+
+    const volunteerToNotify =
+      existing.assignedVolunteer || existing.requestedVolunteer
+
     const now = new Date()
 
     const updatedTask = await Task.findOneAndUpdate(
@@ -590,7 +687,9 @@ export async function cancelTask(req, res, next) {
         status: { $nin: ['Completed', 'Cancelled'] },
       },
       {
-        $set: { status: 'Cancelled' },
+        $set: {
+          status: 'Cancelled',
+        },
         $push: {
           history: {
             action: 'task_cancelled',
@@ -612,6 +711,8 @@ export async function cancelTask(req, res, next) {
       })
     }
 
+    await notifyAdminTaskStatus(updatedTask, req.user._id)
+
     if (volunteerToNotify) {
       await notify({
         recipient: volunteerToNotify,
@@ -632,7 +733,10 @@ export async function cancelTask(req, res, next) {
 export async function getTaskTimeline(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ message: 'Invalid task ID', errors: [] })
+      return res.status(400).json({
+        message: 'Invalid task ID',
+        errors: [],
+      })
     }
 
     const task = await Task.findById(req.params.id)
@@ -640,14 +744,21 @@ export async function getTaskTimeline(req, res, next) {
       .populate('history.performedBy', 'fullName role')
 
     if (!task) {
-      return res.status(404).json({ message: 'Task not found', errors: [] })
+      return res.status(404).json({
+        message: 'Task not found',
+        errors: [],
+      })
     }
 
     const isVolunteer =
-      (task.requestedVolunteer && String(task.requestedVolunteer) === String(req.user._id)) ||
-      (task.assignedVolunteer && String(task.assignedVolunteer) === String(req.user._id))
+      (task.requestedVolunteer &&
+        String(task.requestedVolunteer) === String(req.user._id)) ||
+      (task.assignedVolunteer &&
+        String(task.assignedVolunteer) === String(req.user._id))
 
-    const allowed = isVolunteer || (await canCancelTask(req.user, task))
+    const allowed =
+      isVolunteer || (await canCancelTask(req.user, task))
+
     if (!allowed) {
       return res.status(403).json({
         message: 'You do not have permission to view this task timeline',
@@ -655,7 +766,11 @@ export async function getTaskTimeline(req, res, next) {
       })
     }
 
-    res.json({ taskId: task._id, status: task.status, timeline: task.history })
+    res.json({
+      taskId: task._id,
+      status: task.status,
+      timeline: task.history,
+    })
   } catch (err) {
     next(err)
   }

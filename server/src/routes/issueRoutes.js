@@ -6,7 +6,8 @@ import {
     getIssueById,
     updateIssue,
     addIssueNote
-} from "../controllers/issueController.js";
+} from "../controllers/IssueController.js";
+
 
 import {
     authenticate,
