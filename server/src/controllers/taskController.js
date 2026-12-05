@@ -508,7 +508,14 @@ export async function cancelTask(req, res, next) {
         errors: []
       })
     }
-
+    await notifyAdmins(
+      'requestStatusUpdates',
+      'Request Status Updated',
+      'An assistance request has been cancelled.',
+      req.user._id
+    ).catch(error => {
+      console.error('Notification failed:', error)
+    })
     return res.status(200).json(cancelledTask)
   } catch (error) {
     next(error)
@@ -586,6 +593,14 @@ export async function approveVolunteerRequest(req, res, next) {
         errors: []
       })
     }
+    await notifyAdmins(
+      'requestStatusUpdates',
+      'Request Status Updated',
+      'An assistance request has been assigned to a volunteer.',
+      req.user._id
+    ).catch(error => {
+      console.error('Notification failed:', error)
+    })
 
     return res.status(200).json(approvedTask)
   } catch (error) {
@@ -651,6 +666,14 @@ export async function declineVolunteerRequest(req, res, next) {
         errors: []
       })
     }
+    await notifyAdmins(
+      'requestStatusUpdates',
+      'Request Status Updated',
+      'A volunteer request has been declined.',
+      req.user._id
+    ).catch(error => {
+      console.error('Notification failed:', error)
+    })
 
     return res.status(200).json(declinedTask)
   } catch (error) {
