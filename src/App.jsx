@@ -20,13 +20,13 @@ import AdminIssues from './pages/admin/ReportedIssues.jsx';
 import AdminStatistics from './pages/admin/Statistics.jsx';
 import AdminSettings from './pages/admin/Settings.jsx';
 
-import { apiFetch, saveSession } from './lib/api.js';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import ReportConcernForm from './components/ReportConcernForm.jsx';
 import NotFound from './pages/NotFound.jsx';
 import Activate from './pages/Activate.jsx';
 import ConfirmEmail from './pages/ConfirmEmail.jsx';
 import Services from './pages/Services.jsx';
+import { apiFetch, saveSession, clearSession, getUser } from './lib/api.js';
 
 
 // =====================================================
@@ -142,6 +142,13 @@ function ScrollToSection() {
 
   return null;
 }
+function switchRole(role) {
+  const user = getUser();
+  if (user && user.role !== role) {
+    clearSession();
+    localStorage.removeItem('token');
+  }
+}
 
 
 function PlaceForEveryone() {
@@ -162,6 +169,7 @@ function PlaceForEveryone() {
           <Link
             to="/senior"
             className="role-dashboard-link"
+            onClick={() => switchRole('senior')}
           >
             Open senior dashboard →
           </Link>
@@ -178,6 +186,7 @@ function PlaceForEveryone() {
           <Link
             to="/caregiver"
             className="role-dashboard-link"
+            onClick={() => switchRole('caregiver')}
           >
             Open caregiver dashboard →
           </Link>
@@ -194,6 +203,7 @@ function PlaceForEveryone() {
           <Link
             to="/volunteer"
             className="role-dashboard-link"
+            onClick={() => switchRole('volunteer')}
           >
             Open volunteer dashboard →
           </Link>
@@ -252,6 +262,7 @@ function Login() {
   const [submitting, setSubmitting] = useState(false);
 
   const navigate = useNavigate();
+  const location = useLocation();
 
   async function handleLogin(event) {
     event.preventDefault();
@@ -296,7 +307,10 @@ function Login() {
             : '/volunteer-pending';
       }
 
-      navigate(target || '/', { replace: true });
+      const from = location.state?.from;
+      const roleHome = { senior: '/senior', caregiver: '/caregiver', volunteer: '/volunteer', admin: '/admin' }[user.role];
+      const goBack = from && roleHome && from.startsWith(roleHome);
+      navigate(goBack ? from : (target || '/'), { replace: true });
 
     } catch (err) {
       setLoginError(err.message || 'Login failed.');
@@ -395,6 +409,13 @@ function Login() {
           </button>
 
         </form>
+        
+        <div className="login-demo-note" style={{ fontSize: '0.85rem', marginTop: '1rem', opacity: 0.85 }}>
+          <strong>Demo accounts</strong> (password <code>DemoPass123</code>):
+          <br />senior.demo@silvernest.test
+          <br />caregiver.demo@silvernest.test
+          <br />volunteer.approved.demo@silvernest.test
+        </div>
 
         <p>
           Don't have an account?{' '}
