@@ -2,6 +2,7 @@ import Category from '../models/Category.js'
 import CaregiverLink from '../models/CaregiverLink.js'
 import Task, { TASK_RECURRENCES, TASK_STATUSES } from '../models/Task.js'
 import User from '../models/User.js'
+import { notifyAdmins } from '../services/notificationService.js'
 
 const isObjectId = value =>
   typeof value === 'string' && /^[a-fA-F0-9]{24}$/.test(value)
@@ -81,10 +82,10 @@ export async function getMyTasks(req, res, next) {
       const categoryFilter = isObjectId(category)
         ? { _id: category, isActive: true, isDeleted: { $ne: true } }
         : {
-            slug: category.trim().toLowerCase(),
-            isActive: true,
-            isDeleted: { $ne: true }
-          }
+          slug: category.trim().toLowerCase(),
+          isActive: true,
+          isDeleted: { $ne: true }
+        }
       const matchingCategory = await Category.findOne(categoryFilter).select('_id')
 
       if (!matchingCategory) {
@@ -276,11 +277,20 @@ export async function createTask(req, res, next) {
         performedBy: req.user._id
       }]
     })
+    await notifyAdmins(
+      'newAssistanceRequests',
+      'New Assistance Request',
+      'A new assistance request has been created.',
+      req.user._id
+    ).catch(error => {
+      console.error('Notification failed:', error)
+    })
 
     return res.status(201).json(task)
   } catch (error) {
     next(error)
   }
+
 }
 
 export async function updateTask(req, res, next) {

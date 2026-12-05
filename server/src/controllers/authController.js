@@ -4,7 +4,7 @@ import User from '../models/User.js'
 import VerificationDocument from '../models/VerificationDocument.js'
 import { validateRegister } from '../validators/authValidator.js'
 import { sendActivationEmail } from '../services/emailService.js'
-
+import { notifyAdmins } from '../services/notificationService.js'
 const ACTIVATION_HOURS = 24
 
 function hashToken(token) {
@@ -63,15 +63,26 @@ export async function register(req, res, next) {
       role,
       verificationDocument: storedDoc
         ? {
-            storageKey: storedDoc._id.toString(),
-            originalName: storedDoc.originalName,
-            mimeType: storedDoc.mimeType,
-            size: storedDoc.size,
-            uploadedAt: new Date(),
-          }
+          storageKey: storedDoc._id.toString(),
+          originalName: storedDoc.originalName,
+          mimeType: storedDoc.mimeType,
+          size: storedDoc.size,
+          uploadedAt: new Date(),
+        }
         : undefined,
     })
+
     if (storedDoc) await VerificationDocument.updateOne({ _id: storedDoc._id }, { owner: user._id })
+    if (user.role === 'volunteer') {
+      await notifyAdmins(
+        'volunteerApplications',
+        'New Volunteer Application',
+        'A new volunteer has registered and requires verification.',
+        user._id
+      ).catch(error => {
+        console.error('Notification failed:', error)
+      })
+    }
 
     // A failed send must not block signup or verify the account.
     let emailSent = true
@@ -98,7 +109,7 @@ export async function register(req, res, next) {
     })
   } catch (err) {
     // Don't leave an orphaned document if signup failed.
-    if (storedDoc) await VerificationDocument.deleteOne({ _id: storedDoc._id }).catch(() => {})
+    if (storedDoc) await VerificationDocument.deleteOne({ _id: storedDoc._id }).catch(() => { })
     if (err.code === 11000) {
       return res.status(409).json({
         message: 'Email is already registered',
