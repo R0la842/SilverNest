@@ -44,7 +44,7 @@ Make sure Node.js and npm are installed. A MongoDB database is also needed (the 
 
 3. Create your environment file by copying the example, then fill in the values described under Additional Configuration: copy .env.example .env
 
-4. Start the API server:npm run dev
+4. Start the API server: `npm run dev`
 
 5. The terminal should print `MongoDB connected` and `Server running on http://localhost:5000`. Check it at http://localhost:5000/api/health.
 
@@ -156,6 +156,76 @@ To protect a route: `router.get('/x', authenticate, requireRole('admin'), handle
 | PATCH | /api/users/me/email | token | Request an email change (needs `newEmail` and `currentPassword`) |
 | GET | /api/auth/confirm-email/:token | none | Confirm a requested email change |
 | GET | /api/auth/admin-check | admin token | Route-guard example |
+
+### Task Request Routes, Search and Filtering
+
+All task routes require `Authorization: Bearer <token>` and are available to seniors and caregivers. Caregivers can access tasks for seniors with whom they have an active caregiver link.
+
+| Method | Route | Purpose |
+|--------|-------|---------|
+| GET | `/api/tasks/mine` | List the signed-in user's tasks; supports the filters below |
+| POST | `/api/tasks` | Create a task request |
+| GET | `/api/tasks/:id` | Get task details |
+| PATCH | `/api/tasks/:id` | Edit an open task |
+| PATCH | `/api/tasks/:id/cancel` | Cancel an open or volunteer-requested task |
+| PATCH | `/api/tasks/:id/approve-volunteer` | Approve the volunteer who requested the task |
+| PATCH | `/api/tasks/:id/decline-volunteer` | Decline the volunteer request |
+
+The task list accepts these optional query parameters:
+
+| Parameter | Example | Description |
+|-----------|---------|-------------|
+| `search` | `?search=grocery` | Searches task descriptions, general areas, and category names or slugs (up to 50 characters) |
+| `status` | `?status=Open` | Filters by task status: `Open`, `Volunteer Requested`, `Assigned`, `In Progress`, `Awaiting Review`, `Completed`, or `Cancelled` |
+| `category` | `?category=errands` | Filters by category ID or slug |
+| `recurrence` | `?recurrence=weekly` | Filters by `none`, `daily`, `weekly`, or `monthly` |
+| `startDate` | `?startDate=2026-12-01` | Includes tasks starting on or after this date (`YYYY-MM-DD`) |
+| `endDate` | `?endDate=2026-12-31` | Includes tasks starting on or before this date (`YYYY-MM-DD`) |
+
+Example task search and filters:
+
+```text
+GET /api/tasks/mine?search=grocery&status=Open&category=errands&recurrence=weekly&startDate=2026-12-01&endDate=2026-12-31
+```
+
+Create a task with `POST /api/tasks`:
+
+```json
+{
+  "category": "<category-id>",
+  "description": "Pick up groceries",
+  "generalArea": "Oakwood",
+  "location": "10 Example Street",
+  "startTime": "2026-12-10T10:00:00.000Z",
+  "endTime": "2026-12-10T11:00:00.000Z",
+  "recurrence": "none"
+}
+```
+
+For caregiver requests, add `"senior": "<linked-senior-id>"` to the same task request body. The caregiver must have an active link with that senior.
+
+### Reported Issue Routes and Task Links
+
+Create a report with `POST /api/issues`. The route requires a signed-in user. The request body may include `task` with the ID of an existing task; `reportedUser` is optional.
+
+| Method | Route | Auth | Purpose |
+|--------|-------|------|---------|
+| POST | `/api/issues` | token | Create a reported issue; may include a task ID |
+| GET | `/api/admin/issues` | admin token | List issues; supports `search`, `status`, and `priority` filters |
+| GET | `/api/admin/issues/:id` | admin token | Get issue details |
+| PATCH | `/api/admin/issues/:id` | admin token | Update issue status or priority |
+| POST | `/api/admin/issues/:id/notes` | admin token | Add an admin note |
+
+The issue controller verifies that a supplied task ID belongs to an existing task. Issue responses include populated task details when an issue is linked to a task.
+
+```json
+{
+  "description": "The scheduled visit did not take place.",
+  "reportedUser": "<user-id>",
+  "task": "<task-id>"
+}
+```
+
 
 ### Example Requests and Responses
 
