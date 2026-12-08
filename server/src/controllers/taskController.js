@@ -122,6 +122,8 @@ export async function getMyTasks(req, res, next) {
 
     const tasks = await Task.find(filter)
       .populate('category', 'name slug')
+      .populate('requestedVolunteer', 'fullName email')
+      .populate('assignedVolunteer', 'fullName email')
       .sort({ startTime: 1 })
 
     return res.status(200).json(tasks)

@@ -128,3 +128,5 @@
   .sn-chat-compose textarea{width:100%}
   .sn-chat-compose .sn-button{align-self:flex-end}
 }
+
+.sn-error-note{margin:8px 0;color:#a33;font-size:12px}
