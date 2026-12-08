@@ -715,10 +715,11 @@ function VolunteerDashboard() {
               </section>
             )}
 
-            {activeTab === 'mytasks' && (
+          {activeTab === 'mytasks' && (
               <section className="senior-box">
                 <MyTasks
                   tasks={myAllTasks}
+                  volunteer={volunteerProfile}
                   requestedTasks={requestedTasks}
                   assignedTasks={assignedTasks}
                   inProgressTasks={inProgressTasks}
