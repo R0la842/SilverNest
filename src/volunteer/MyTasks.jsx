@@ -20,12 +20,8 @@ export default function MyTasks({
 
   const activeVolunteer = volunteer || defaultVolunteer;
 
-  const myTasks = tasks.filter(
-    (task) =>
-      (!task.volunteerId ||
-        task.volunteerId === activeVolunteer.id ||
-        task.volunteerId === defaultVolunteer.id) &&
-      task.status !== TASK_STATUS.AVAILABLE
+const myTasks = tasks.filter(
+    (task) => task.status !== TASK_STATUS.AVAILABLE
   );
 
   const tabs = ["Upcoming", "In Progress", "Completed"];
