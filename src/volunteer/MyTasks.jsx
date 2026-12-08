@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { volunteer, TASK_STATUS } from "./volunteerData";
+import { volunteer as defaultVolunteer, TASK_STATUS } from "./volunteerData";
 import "./Volunteer.css";
 
 export default function MyTasks({
   tasks = [],
+  volunteer = defaultVolunteer,
   onStartTask,
   onCompleteTask,
   highlightedTaskId = null,
@@ -17,9 +18,13 @@ export default function MyTasks({
   const [error, setError] = useState("");
   const [modalError, setModalError] = useState("");
 
+  const activeVolunteer = volunteer || defaultVolunteer;
+
   const myTasks = tasks.filter(
     (task) =>
-      task.volunteerId === volunteer.id &&
+      (!task.volunteerId ||
+        task.volunteerId === activeVolunteer.id ||
+        task.volunteerId === defaultVolunteer.id) &&
       task.status !== TASK_STATUS.AVAILABLE
   );
 
@@ -28,7 +33,6 @@ export default function MyTasks({
     (item) => item.id === completionTaskId
   );
 
-  // Close modal with Escape key for keyboard accessibility
   useEffect(() => {
     if (!highlightedTaskId) return;
     const target = tasks.find((t) => t.id === highlightedTaskId);
@@ -45,6 +49,7 @@ export default function MyTasks({
       setActiveTab("Upcoming");
     }
   }, [highlightedTaskId, tasks]);
+
   useEffect(() => {
     if (!activeCompletionTask) return;
 
@@ -86,13 +91,9 @@ export default function MyTasks({
     setMessage("");
     setError("");
 
-    const task = tasks.find((item) => item.id === taskId);
+    const task = myTasks.find((item) => item.id === taskId);
 
-    if (
-      !task ||
-      task.volunteerId !== volunteer.id ||
-      task.status !== TASK_STATUS.ASSIGNED
-    ) {
+    if (!task || task.status !== TASK_STATUS.ASSIGNED) {
       setError("Only your assigned tasks can be started.");
       return;
     }
@@ -107,6 +108,7 @@ export default function MyTasks({
     try {
       await onStartTask(taskId);
       setMessage("Task started successfully.");
+      setActiveTab("In Progress");
     } catch {
       setError("Could not start the task. Please try again.");
     } finally {
@@ -165,11 +167,7 @@ export default function MyTasks({
 
     const task = activeCompletionTask;
 
-    if (
-      !task ||
-      task.volunteerId !== volunteer.id ||
-      task.status !== TASK_STATUS.IN_PROGRESS
-    ) {
+    if (!task || task.status !== TASK_STATUS.IN_PROGRESS) {
       setModalError("Only your in-progress tasks can be completed.");
       return;
     }
@@ -205,14 +203,12 @@ export default function MyTasks({
     setBusyTaskId(task.id);
 
     try {
-      await onCompleteTask(task.id, {
-        completionNotes: notes.trim(),
-        proofFile,
-      });
+      await onCompleteTask(task.id, notes.trim(), proofFile);
 
       setCompletionTaskId(null);
       setNotes("");
       setProofFile(null);
+      setActiveTab("Completed");
       setMessage(
         "Completion submitted! Service hours will be added after approval."
       );
@@ -232,7 +228,6 @@ export default function MyTasks({
         </div>
       </div>
 
-      {/* Figma Tabs with Task Counters */}
       <div className="settings-tabs" role="tablist" aria-label="Task status tabs">
         {tabs.map((tab) => (
           <button
@@ -274,9 +269,12 @@ export default function MyTasks({
       ) : (
         <div className="sn-request-list">
           {visibleTasks.map((task) => (
-   <article
-  key={task.id}
-  className={`sn-request-card ${highlightedTaskId === task.id ? "vol-highlighted-card" : ""}`}>
+            <article
+              key={task.id}
+              className={`sn-request-card ${
+                highlightedTaskId === task.id ? "vol-highlighted-card" : ""
+              }`}
+            >
               <div className="sn-request-symbol">
                 {task.category === "Accompanied walks" ? "♡" : "⌁"}
               </div>
@@ -387,11 +385,12 @@ export default function MyTasks({
         </div>
       )}
 
-      {/* Completion Notes & Proof Modal */}
       {activeCompletionTask && (
         <div
           className="sn-overlay"
-          onMouseDown={(e) => e.target === e.currentTarget && closeCompletionForm()}
+          onMouseDown={(e) =>
+            e.target === e.currentTarget && closeCompletionForm()
+          }
         >
           <section
             className="sn-modal"
@@ -407,7 +406,9 @@ export default function MyTasks({
             >
               ×
             </button>
-            <p className="sn-eyebrow">COMPLETE TASK · {activeCompletionTask.id}</p>
+            <p className="sn-eyebrow">
+              COMPLETE TASK · {activeCompletionTask.id}
+            </p>
             <h2 id="complete-task-title">Submit Task Completion</h2>
             <p className="sn-muted">
               Add your completion notes and proof for{" "}

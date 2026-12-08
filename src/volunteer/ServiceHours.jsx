@@ -8,12 +8,17 @@ import "./Volunteer.css";
 
 export default function ServiceHours({
   tasks = [],
-  feedback = initialFeedback,
+  feedback = [],
+  volunteer: volunteerProp,
 }) {
+  const activeVolunteer = volunteerProp || volunteer;
   const [selectedMonth, setSelectedMonth] = useState("");
 
   const myTasks = tasks.filter(
-    (task) => task.volunteerId === volunteer.id
+    (task) =>
+      !task.volunteerId ||
+      task.volunteerId === activeVolunteer.id ||
+      task.volunteerId === volunteer.id
   );
 
   // Only approved completions count toward service hours.
