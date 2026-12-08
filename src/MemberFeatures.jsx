@@ -4,10 +4,6 @@ import './MemberFeatures.css'
 import { apiFetch, clearSession } from './lib/api.js'
 
 
-const starterVolunteers = [
-  { id: 'v-1', name: 'Jamie Chen', task: 'Grocery pickup', date: 'Oct 14', status: 'Pending' },
-  { id: 'v-2', name: 'Omar Hassan', task: 'Friendly visit', date: 'Nov 18', status: 'Pending' },
-]
 const initialSeniorProfile = { fullName: 'Margaret Morgan', phone: '(555) 010-2042', email: 'margaret@example.com', emergencyContact: 'Alex Morgan · (555) 010-2020' }
 const initialCaregiverProfile = { fullName: 'Alex Morgan', phone: '(555) 010-2020', email: 'alex@example.com', emergencyContact: 'Margaret Morgan · (555) 010-2042' }
 const initialSettingsPreferences = { taskUpdates: true, wellnessAlerts: true, messages: true, highContrast: false, largerText: true, audioAlerts: false, days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'], from: '09:00', to: '17:00' }
@@ -310,7 +306,8 @@ function taskToRequest(task) {
     recurrence: task.recurrence || 'none',
     status: labels[task.status] || task.status || 'Open',
     serverStatus: task.status,
-    volunteer: task.assignedVolunteer?.fullName || task.requestedVolunteer?.fullName || ''
+    volunteer: task.assignedVolunteer?.fullName || task.requestedVolunteer?.fullName || '',
+    requestedVolunteerName: task.requestedVolunteer?.fullName || ''
   }
 }
 
@@ -574,7 +571,7 @@ function SeniorDashboard({ requests, setRequests, wellness, setWellness, notific
   </div>
 }
 
-function CaregiverDashboard({ requests, setRequests, volunteers, setVolunteers, notifications, setNotifications, messages, setMessages, seniorName, setSeniorName, wellness, onNotifications }) {
+function CaregiverDashboard({ requests, setRequests, notifications, setNotifications, messages, setMessages, seniorName, setSeniorName, wellness, onNotifications }) {
   const [section, setSection] = useState('Dashboard')
   const [settingsTab, setSettingsTab] = useState('Personal Information')
   const [caregiverProfile, setCaregiverProfile] = useServerProfile()
@@ -582,6 +579,8 @@ function CaregiverDashboard({ requests, setRequests, volunteers, setVolunteers, 
   const [linkInput, setLinkInput] = useState('')
   const [caregiverLinks, setCaregiverLinks] = useState([])
   const [linkError, setLinkError] = useState('')
+  const [volunteerActionError, setVolunteerActionError] = useState('')
+  const [processingVolunteerId, setProcessingVolunteerId] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [toast, setToast] = useState('')
   const refreshCaregiverLinks = async () => {
@@ -598,7 +597,7 @@ function CaregiverDashboard({ requests, setRequests, volunteers, setVolunteers, 
   useEffect(() => { refreshCaregiverLinks() }, [])
   const activeLinks = caregiverLinks.filter((link) => link.status === 'active')
   const linkedSeniors = activeLinks.map((link) => link.senior).filter(Boolean)
-  const pending = volunteers.filter((item) => item.status === 'Pending')
+  const pendingVolunteerRequests = requests.filter((request) => request.serverStatus === 'Volunteer Requested')
   const active = requests.filter((request) => request.status !== 'Cancelled')
   const pendingRequests = active.filter((request) => !request.status.toLowerCase().includes('assigned'))
   const navItems = [['Dashboard', '⌂'], ['My Requests', '▤'], ['Messages', '▱'], ['Notifications', '♧'], ['Profile', '◉'], ['Settings', '⚙']]
@@ -620,14 +619,19 @@ function CaregiverDashboard({ requests, setRequests, volunteers, setVolunteers, 
       window.alert(err.message || 'Could not create the request.')
     }
   }
-  const decideVolunteer = (id, status) => {
-    const volunteer = volunteers.find((item) => item.id === id)
-    setVolunteers(volunteers.map((item) => item.id === id ? { ...item, status } : item))
-    if (status === 'Approved') {
-      const request = requests.find((item) => item.title === volunteer?.task && item.status !== 'Cancelled')
-      if (request) setRequests(requests.map((item) => item.id === request.id ? { ...item, status: 'Volunteer assigned', volunteer: volunteer.name } : item))
+  const decideVolunteer = async (taskId, decision) => {
+    setVolunteerActionError('')
+    setProcessingVolunteerId(taskId)
+    try {
+      const endpoint = decision === 'Approved' ? 'approve-volunteer' : 'reject-volunteer'
+      await apiFetch(`/tasks/${taskId}/${endpoint}`, { method: 'POST' })
+      setRequests(await loadMyRequests())
+      setNotifications((current) => [makeNotification(`Volunteer request ${decision.toLowerCase()}.`), ...current])
+    } catch (err) {
+      setVolunteerActionError(err.message || `Could not ${decision.toLowerCase()} this volunteer request.`)
+    } finally {
+      setProcessingVolunteerId('')
     }
-    setNotifications([makeNotification(`${volunteer?.name} was ${status.toLowerCase()}.`), ...notifications])
   }
   const connectSenior = async (event) => {
     event.preventDefault()
@@ -651,7 +655,7 @@ function CaregiverDashboard({ requests, setRequests, volunteers, setVolunteers, 
     }
   }
   const requestList = active.length ? <div className="sn-request-list">{active.map((request) => <article className="sn-request-card" key={request.id}><div className="sn-request-symbol">{request.category === 'Companionship' ? '♡' : '⌁'}</div><div className="sn-request-body"><div className="sn-request-top"><div><h3>{request.title}</h3><span className="sn-category">{request.category}</span></div><Status status={request.status} /></div><div className="sn-request-meta"><span>▣ {new Date(`${request.date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span><span>◷ {request.time || 'Time not set'}</span>{request.volunteer && <span>♡ {request.volunteer}</span>}</div>{request.details && <p className="sn-request-details">{request.details}</p>}</div></article>)}</div> : <p className="sn-empty-note">No requests yet.</p>
-  const volunteerReview = <section className="senior-box caregiver-review"><div className="senior-box-heading"><div><h2>Volunteer requests</h2><p>Review volunteers who offered to help {seniorName || 'Margaret'}.</p></div><span className="sn-count">{pending.length}</span></div>{volunteers.length ? volunteers.map((volunteer) => <article className="sn-volunteer-card" key={volunteer.id}><div className="sn-volunteer-avatar">{volunteer.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}</div><div className="sn-volunteer-info"><strong>{volunteer.name}</strong><span>Request: {volunteer.task}</span><small>{volunteer.date}</small></div>{volunteer.status === 'Pending' ? <div className="sn-review-actions"><button className="sn-approve" onClick={() => decideVolunteer(volunteer.id, 'Approved')}>Approve</button><button className="sn-reject" onClick={() => decideVolunteer(volunteer.id, 'Rejected')}>Reject</button></div> : <Status status={volunteer.status} />}</article>) : <p className="sn-empty-note">No volunteer requests to review.</p>}</section>
+  const volunteerReview = <section className="senior-box caregiver-review"><div className="senior-box-heading"><div><h2>Volunteer requests</h2><p>Review volunteers who offered to help {seniorName || 'your linked senior'}.</p></div><span className="sn-count">{pendingVolunteerRequests.length}</span></div>{volunteerActionError && <p role="alert" className="sn-error-note">{volunteerActionError}</p>}{pendingVolunteerRequests.length ? pendingVolunteerRequests.map((request) => { const volunteerName = request.requestedVolunteerName || request.volunteer || 'Volunteer'; const initials = volunteerName.split(' ').map((part) => part[0]).slice(0, 2).join(''); return <article className="sn-volunteer-card" key={request.id}><div className="sn-volunteer-avatar">{initials}</div><div className="sn-volunteer-info"><strong>{volunteerName}</strong><span>Request: {request.title}</span><small>{request.date} · {request.time}</small></div><div className="sn-review-actions"><button className="sn-approve" disabled={processingVolunteerId === request.id} onClick={() => decideVolunteer(request.id, 'Approved')}>{processingVolunteerId === request.id ? 'Saving…' : 'Approve'}</button><button className="sn-reject" disabled={processingVolunteerId === request.id} onClick={() => decideVolunteer(request.id, 'Rejected')}>Reject</button></div></article> }) : <p className="sn-empty-note">No pending volunteer requests.</p>}</section>
   const activityRows = active.slice(0, 1).map((request) => <div className="senior-activity-row" key={request.id}><div><strong>{request.title}</strong><span>{request.id === 'r-1' ? 'SN-1042 · ' : ''}{new Date(`${request.date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · Oakwood</span></div><button onClick={() => setSection('My Requests')}>Open</button></div>)
   return <div className="senior-shell caregiver-shell">
     <aside className="senior-sidebar"><Link className="senior-logo" to="/">SilverNest</Link><p className="senior-workspace">Family Caregiver workspace</p><nav className="senior-nav" aria-label="Caregiver workspace navigation">{navItems.map(([label, icon]) => <button key={label} onClick={() => { if (label === 'Notifications') onNotifications(); else { setSection(label); if (label === 'Settings') setSettingsTab('Personal Information') } }} className={section === label ? 'selected' : ''}><span>{icon}</span>{label}</button>)}</nav><Link className="senior-logout" to="/" onClick={clearSession}>⇥ &nbsp; Log Out</Link></aside>
@@ -691,12 +695,11 @@ export default function MemberFeatures() {
   }, [])
   const [messages, setMessages] = useStoredState('silvernest.messages', [])
   const [wellness, setWellness] = useStoredState('silvernest.wellness', {})
-  const [volunteers, setVolunteers] = useStoredState('silvernest.volunteers.member2', starterVolunteers)
   const [seniorName, setSeniorName] = useState('')
   const [notifications, setNotifications] = useStoredState('silvernest.notifications', [{ id: 'wellness-alert', text: 'A wellness alert needs attention. Please check in with Margaret.', time: 'Just now' }])
   const [showNotifications, setShowNotifications] = useState(false)
   return <div className="sn-app">{caregiver
-    ? <CaregiverDashboard requests={requests} setRequests={setRequests} volunteers={volunteers} setVolunteers={setVolunteers} notifications={notifications} setNotifications={setNotifications} messages={messages} setMessages={setMessages} seniorName={seniorName} setSeniorName={setSeniorName} wellness={wellness} onNotifications={() => setShowNotifications(!showNotifications)} />
+    ? <CaregiverDashboard requests={requests} setRequests={setRequests} notifications={notifications} setNotifications={setNotifications} messages={messages} setMessages={setMessages} seniorName={seniorName} setSeniorName={setSeniorName} wellness={wellness} onNotifications={() => setShowNotifications(!showNotifications)} />
     : <SeniorDashboard requests={requests} setRequests={setRequests} wellness={wellness} setWellness={setWellness} notifications={notifications} setNotifications={setNotifications} messages={messages} setMessages={setMessages} onNotifications={() => setShowNotifications(!showNotifications)} />}
     {showNotifications && <Notifications items={notifications} onClose={() => setShowNotifications(false)} onClear={() => setNotifications([])} />}
   </div>
